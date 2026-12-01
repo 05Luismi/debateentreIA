@@ -45,19 +45,23 @@ export const DEFAULT_PROFILES: Record<DebaterId, ProfileId> = {
   mistral: "agora",
 }
 
-export const MIN_ROUNDS = 1
-export const MAX_ROUNDS = 3
-export const DEFAULT_ROUNDS = 2
+/** Rondas fijas: en cada una hablan OpenAI, Mistral y la mediadora DeepSeek. */
+export const DEBATE_ROUNDS = 5
 export const MAX_QUESTION_CHARS = 500
+export const MEDIATOR_NAME = "Iris"
 
 // ---- Forma de la respuesta JSON de /api/debate ----
+
+export type SpeakerProvider = DebaterId | "ollama"
 
 export type DebateTurn = {
   index: number
   round: number
-  provider: DebaterId
+  /** "debater" = OpenAI o Mistral; "mediator" = DeepSeek intentando el acuerdo. */
+  role: "debater" | "mediator"
+  provider: SpeakerProvider
   model: string
-  profile: ProfileId
+  profile: ProfileId | null
   speaker: string
   text: string
 }
@@ -92,3 +96,10 @@ export type DebateFailure = {
 }
 
 export type DebateResponse = DebateSuccess | DebateFailure
+
+/** Eventos NDJSON de /api/debate?stream=1 (para ver el debate en directo). */
+export type DebateEvent =
+  | { type: "speaking"; provider: SpeakerProvider; round: number; synthesis?: boolean }
+  | { type: "turn"; turn: DebateTurn }
+  | { type: "done"; result: DebateSuccess }
+  | { type: "error"; failure: DebateFailure }

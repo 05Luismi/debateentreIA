@@ -189,12 +189,11 @@ export async function checkOllama(requestId: string, signal?: AbortSignal): Prom
   }
 }
 
-/** Llamada a Ollama (/api/chat) pidiendo una salida JSON con el esquema indicado. */
-export async function ollamaJson(
+/** Llamada a Ollama (/api/chat). Con `format` pide salida JSON estructurada. */
+async function ollamaChat(
   messages: ChatMessage[],
-  schema: object,
-  opts: { requestId: string; detail: string; signal?: AbortSignal }
-): Promise<unknown> {
+  opts: { requestId: string; detail: string; signal?: AbortSignal; format?: object; numPredict: number }
+): Promise<string> {
   const cfg = CONFIG.ollama
   log(opts.requestId, `→ Ollama/DeepSeek · modelo ${cfg.model} · ${opts.detail}`)
   const started = Date.now()
@@ -207,28 +206,49 @@ export async function ollamaJson(
         messages,
         stream: false,
         think: false,
-        format: schema, // salida estructurada: Ollama obliga a cumplir el esquema JSON
-        options: { num_ctx: 8192, num_predict: 2048, temperature: 0.4, top_p: 0.95 },
+        ...(opts.format ? { format: opts.format } : {}),
+        // DeepSeek R1 puede razonar aunque se pida think:false: num_predict deja margen para ello.
+        options: { num_ctx: 8192, num_predict: opts.numPredict, temperature: 0.5, top_p: 0.95 },
       }),
       timeoutMs: cfg.timeoutMs,
       signal: opts.signal,
     })) as { message?: { content?: string }; error?: string }
 
     if (data.error) throw new ProviderError("ollama", "http", `Ollama: ${data.error}`)
-    // DeepSeek R1 a veces antepone su razonamiento aunque se pida think:false.
-    const raw = (data.message?.content ?? "").replace(/<think>[\s\S]*?<\/think>/g, "").trim()
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(raw)
-    } catch {
-      throw new ProviderError("ollama", "invalid", "DeepSeek no devolvió un JSON válido")
-    }
-    log(opts.requestId, `← Ollama/DeepSeek OK · ${Date.now() - started} ms · ${raw.length} caracteres`)
-    return parsed
+    // Quita el razonamiento <think>…</think> si el modelo lo incluye en la respuesta.
+    const text = (data.message?.content ?? "")
+      .replace(/<think>[\s\S]*?<\/think>/g, "")
+      .replace(/^[\s\S]*<\/think>/, "")
+      .trim()
+    if (!text) throw new ProviderError("ollama", "invalid", "DeepSeek devolvió una respuesta vacía")
+    log(opts.requestId, `← Ollama/DeepSeek OK · ${Date.now() - started} ms · ${text.length} caracteres`)
+    return text
   } catch (e) {
     if (e instanceof ProviderError) {
       log(opts.requestId, `✗ Ollama/DeepSeek · ${e.kind} · ${Date.now() - started} ms · ${e.message}`)
     }
     throw e
+  }
+}
+
+/** Intervención de texto de la mediadora. */
+export function ollamaText(
+  messages: ChatMessage[],
+  opts: { requestId: string; detail: string; signal?: AbortSignal }
+): Promise<string> {
+  return ollamaChat(messages, { ...opts, numPredict: 1024 })
+}
+
+/** Respuesta JSON que cumple el esquema indicado (síntesis final). */
+export async function ollamaJson(
+  messages: ChatMessage[],
+  schema: object,
+  opts: { requestId: string; detail: string; signal?: AbortSignal }
+): Promise<unknown> {
+  const raw = await ollamaChat(messages, { ...opts, format: schema, numPredict: 2048 })
+  try {
+    return JSON.parse(raw)
+  } catch {
+    throw new ProviderError("ollama", "invalid", "DeepSeek no devolvió un JSON válido")
   }
 }

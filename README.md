@@ -3,10 +3,10 @@
 Proyecto de 0612 / 0613. Un único servicio (`POST /api/debate`) coordina el debate en el servidor:
 
 1. **Valida** la pregunta y la personalidad elegida para cada participante (antes de llamar a ningún modelo).
-2. Comprueba que **Ollama** está disponible (para no gastar llamadas de pago si la moderadora no puede intervenir).
-3. **OpenAI** y **Mistral** debaten por turnos alternos mediante sus APIs reales. Cada modelo recibe el prompt de su perfil + las reglas del turno + el historial (sus turnos como `assistant`, los del rival como `user`).
-4. **DeepSeek** (local, vía Ollama) recibe la transcripción y devuelve, con salida JSON estructurada, los **acuerdos**, los **desacuerdos** y una **cuestión abierta**.
-5. Devuelve un **JSON** con los turnos (quién habla + texto) y la síntesis de la moderadora en un campo aparte.
+2. Comprueba que **Ollama** está disponible (para no gastar llamadas de pago si la mediadora no puede intervenir).
+3. **5 rondas**. En cada una hablan **OpenAI** y **Mistral** (APIs reales, respuestas de ~50 palabras) y después **DeepSeek** (local, vía Ollama) como mediadora *Iris*: señala un punto común, propone un compromiso y les pregunta si lo aceptan. Cada modelo recibe el prompt de su perfil + las reglas del turno + el historial (sus turnos como `assistant`, los de los demás como `user`).
+4. En la ronda 5, tras los dos contendientes, la mediadora hace el **balance final** con salida JSON estructurada: **acuerdos**, **desacuerdos** y una **cuestión abierta**.
+5. Devuelve un **JSON** con los turnos (quién habla, su papel y el texto) y la síntesis en un campo aparte (`moderation`).
 
 ## Puesta en marcha
 
@@ -27,13 +27,12 @@ Las claves solo existen en `.env.local` (ignorado por git) y se leen en el servi
 ```json
 {
   "question": "¿Debería el Estado limitar el precio del alquiler?",
-  "profiles": { "openai": "ferran", "mistral": "agora" },
-  "rounds": 2
+  "profiles": { "openai": "ferran", "mistral": "agora" }
 }
 ```
 
 - `profiles.openai` / `profiles.mistral`: `agora` (izquierda), `ferran` (derecha), `clara` (centro).
-- `rounds`: opcional, de 1 a 3 (por defecto 2). Cada ronda = un turno de OpenAI + uno de Mistral.
+- Con `?stream=1` la respuesta es NDJSON (un evento por línea: `speaking`, `turn`, `done` / `error`); la interfaz lo usa para mostrar los turnos en directo. Sin el parámetro se devuelve un único JSON.
 
 Respuesta correcta (`200`):
 
@@ -42,14 +41,15 @@ Respuesta correcta (`200`):
   "ok": true,
   "id": "3f9a1c2b",
   "question": "...",
-  "rounds": 2,
+  "rounds": 5,
   "participants": [{ "provider": "openai", "model": "...", "profile": "ferran", "speaker": "Ferrán" }, ...],
   "turns": [
-    { "index": 0, "round": 1, "provider": "openai", "model": "...", "profile": "ferran", "speaker": "Ferrán", "text": "..." },
-    { "index": 1, "round": 1, "provider": "mistral", "model": "...", "profile": "agora", "speaker": "Ágora", "text": "..." }
+    { "index": 0, "round": 1, "role": "debater", "provider": "openai", "model": "...", "profile": "ferran", "speaker": "Ferrán", "text": "..." },
+    { "index": 1, "round": 1, "role": "debater", "provider": "mistral", "model": "...", "profile": "agora", "speaker": "Ágora", "text": "..." },
+    { "index": 2, "round": 1, "role": "mediator", "provider": "ollama", "model": "deepseek-r1:8b", "profile": null, "speaker": "Iris", "text": "..." }
   ],
   "moderation": {
-    "provider": "ollama", "model": "deepseek-r1:8b", "speaker": "Moderadora · DeepSeek (Ollama)",
+    "provider": "ollama", "model": "deepseek-r1:8b", "speaker": "Iris · mediadora (DeepSeek (Ollama))",
     "agreements": ["..."], "disagreements": ["..."], "openQuestion": "..."
   },
   "durationMs": 54321
@@ -71,7 +71,7 @@ Errores controlados: `{ "ok": false, "error": { "stage", "kind", "message" }, "t
 
 Con `npm run dev` arrancado, desde la carpeta del proyecto (PowerShell o bash; en PowerShell usa `curl.exe`):
 
-**1. Debate completo** — muestra los turnos reales y la síntesis; en la terminal de `npm run dev` aparecen las llamadas (→ petición, ← respuesta) a Ollama, OpenAI, Mistral y Ollama/DeepSeek, sin credenciales.
+**1. Debate completo** — muestra los turnos reales y la síntesis; en la terminal de `npm run dev` aparecen las llamadas (→ petición, ← respuesta) a OpenAI, Mistral y Ollama/DeepSeek en cada ronda, sin credenciales.
 
 ```bash
 curl.exe -s -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary "@pruebas/debate-completo.json"
@@ -97,7 +97,7 @@ curl.exe -s -X POST http://localhost:3000/api/debate -H "Content-Type: applicati
 ## Estructura
 
 - [app/api/debate/route.ts](app/api/debate/route.ts) — endpoint: valida, ejecuta y traduce errores a respuestas JSON.
-- [lib/server/debate.ts](lib/server/debate.ts) — validación, construcción de mensajes por turno y moderación.
+- [lib/server/debate.ts](lib/server/debate.ts) — validación, rondas, mensajes por turno, mediación y síntesis final.
 - [lib/server/providers.ts](lib/server/providers.ts) — clientes de OpenAI, Mistral y Ollama con timeouts, errores tipados y registro.
 - [lib/server/prompts.ts](lib/server/prompts.ts) — prompts de los perfiles y de la moderadora (solo servidor).
 - [lib/profiles.ts](lib/profiles.ts) — catálogo de perfiles y tipos de la respuesta (compartido con el cliente, sin prompts).
