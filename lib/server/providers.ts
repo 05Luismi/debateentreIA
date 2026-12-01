@@ -120,23 +120,104 @@ async function fetchJson(
   return data
 }
 
-/** Llamada a una API con formato chat/completions (OpenAI y Mistral). */
-export async function chatCompletion(
-  stage: "openai" | "mistral",
-  messages: ChatMessage[],
-  opts: { requestId: string; detail: string; signal?: AbortSignal; maxTokens: number }
-): Promise<{ text: string; truncated: boolean }> {
+function prepare(stage: "openai" | "mistral", maxTokens: number) {
   const cfg = CONFIG[stage]
   const apiKey = cfg.apiKey()
   if (!apiKey) {
     throw new ProviderError(stage, "config", `Falta la variable de entorno ${stage.toUpperCase()}_API_KEY en el servidor`)
   }
-
-  const extra =
+  const extra: Record<string, unknown> =
     stage === "openai"
       ? // Sin razonamiento: todo el tope de tokens va a la respuesta visible.
-        { reasoning_effort: "none", max_completion_tokens: opts.maxTokens }
-      : { max_tokens: opts.maxTokens }
+        { reasoning_effort: "none", max_completion_tokens: maxTokens }
+      : { max_tokens: maxTokens }
+  return { cfg, apiKey, extra }
+}
+
+/**
+ * Llamada en streaming (OpenAI y Mistral). Si el proveedor falla antes de empezar a
+ * responder lanza ProviderError; si no, devuelve un stream de texto plano.
+ */
+export async function streamCompletion(
+  stage: "openai" | "mistral",
+  messages: ChatMessage[],
+  opts: { requestId: string; detail: string; signal?: AbortSignal; maxTokens: number }
+): Promise<ReadableStream<Uint8Array>> {
+  const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
+  log(opts.requestId, `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail} (streaming)`)
+  const started = Date.now()
+
+  const timeout = AbortSignal.timeout(cfg.timeoutMs)
+  const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout
+  let res: Response
+  try {
+    res = await fetch(`${cfg.url}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: cfg.model, messages, stream: true, ...extra }),
+      signal,
+    })
+  } catch (e) {
+    if (opts.signal?.aborted) throw e
+    const err = timeout.aborted
+      ? new ProviderError(stage, "timeout", `${LABEL[stage]} no respondió en ${cfg.timeoutMs / 1000} s`)
+      : new ProviderError(stage, "unavailable", `No se pudo conectar con ${LABEL[stage]}`)
+    log(opts.requestId, `✗ ${LABEL[stage]} · ${err.kind} · ${err.message}`)
+    throw err
+  }
+  if (!res.ok || !res.body) {
+    const d = (await res.json().catch(() => ({}))) as { error?: { message?: string } | string; message?: string }
+    const detail = typeof d.error === "string" ? d.error : (d.error?.message ?? d.message ?? "")
+    const err = new ProviderError(stage, "http", `${LABEL[stage]} respondió ${res.status}${detail ? `: ${detail}` : ""}`, res.status)
+    log(opts.requestId, `✗ ${LABEL[stage]} · http · ${err.message}`)
+    throw err
+  }
+
+  // Server-Sent Events: líneas "data: {...}" y al final "data: [DONE]".
+  const decoder = new TextDecoder()
+  const encoder = new TextEncoder()
+  let buffer = ""
+  let chars = 0
+  const parse = (line: string, controller: TransformStreamDefaultController<Uint8Array>) => {
+    if (!line.startsWith("data:")) return
+    const payload = line.slice(5).trim()
+    if (!payload || payload === "[DONE]") return
+    try {
+      const data = JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] }
+      const text = data.choices?.[0]?.delta?.content
+      if (typeof text === "string" && text) {
+        chars += text.length
+        controller.enqueue(encoder.encode(text))
+      }
+    } catch {
+      // fragmento no JSON: se ignora
+    }
+  }
+  return res.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        buffer += decoder.decode(chunk, { stream: true })
+        const lines = buffer.split("\n")
+        buffer = lines.pop() ?? ""
+        for (const line of lines) parse(line, controller)
+      },
+      flush(controller) {
+        parse(buffer, controller)
+        log(opts.requestId, `← ${LABEL[stage]} OK · ${Date.now() - started} ms · ${chars} caracteres`)
+      },
+    })
+  )
+}
+
+/** Llamada a una API con formato chat/completions (OpenAI y Mistral). */
+export async function chatCompletion(
+  stage: "openai" | "mistral",
+  messages: ChatMessage[],
+  opts: { requestId: string; detail: string; signal?: AbortSignal; maxTokens: number; json?: boolean }
+): Promise<{ text: string; truncated: boolean }> {
+  const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
+  // Salida JSON garantizada (la usa el balance final de la mediadora).
+  if (opts.json) extra.response_format = { type: "json_object" }
 
   log(opts.requestId, `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail}`)
   const started = Date.now()
@@ -231,24 +312,10 @@ async function ollamaChat(
   }
 }
 
-/** Intervención de texto de la mediadora. */
+/** Intervención de texto de DeepSeek (usada por /api/debate, que se ejecuta en el servidor). */
 export function ollamaText(
   messages: ChatMessage[],
   opts: { requestId: string; detail: string; signal?: AbortSignal }
 ): Promise<string> {
   return ollamaChat(messages, { ...opts, numPredict: 1024 })
-}
-
-/** Respuesta JSON que cumple el esquema indicado (síntesis final). */
-export async function ollamaJson(
-  messages: ChatMessage[],
-  schema: object,
-  opts: { requestId: string; detail: string; signal?: AbortSignal }
-): Promise<unknown> {
-  const raw = await ollamaChat(messages, { ...opts, format: schema, numPredict: 2048 })
-  try {
-    return JSON.parse(raw)
-  } catch {
-    throw new ProviderError("ollama", "invalid", "DeepSeek no devolvió un JSON válido")
-  }
 }

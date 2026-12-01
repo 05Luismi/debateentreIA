@@ -4,28 +4,34 @@ import * as React from "react"
 
 import { NeuInput } from "@/components/neu-input"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { makeTurn, speakerNames, tidyReply } from "@/lib/debate"
 import {
   DEBATE_ROUNDS,
+  DEBATE_TOTAL_TURNS,
   DEFAULT_PROFILES,
   MAX_QUESTION_CHARS,
   MEDIATOR_NAME,
   PROFILES,
   PROVIDER_LABEL,
   getProfile,
-  type DebateEvent,
-  type DebateFailure,
-  type DebateSuccess,
+  isSynthesisTurn,
+  roundAt,
+  speakerAt,
+  type DebateError,
+  type DebateState,
   type DebateTurn,
   type DebaterId,
   type Moderation,
   type ProfileId,
-  type SpeakerProvider,
+  type Provider,
 } from "@/lib/profiles"
+import { ReplyError, checkOllama, requestSynthesis, streamReply } from "@/lib/stream-reply"
 import { cn } from "@/lib/utils"
 
-type FailedError = DebateFailure["error"]
 type Status = "idle" | "running" | "done" | "error" | "stopped"
-type Speaking = { provider: SpeakerProvider; round: number; synthesis?: boolean } | null
+type Live = { index: number; provider: Provider; text: string; synthesis?: boolean } | null
+
+const MAX_ATTEMPTS = 2
 
 const EXAMPLES = [
   "¿Debería el Estado limitar el precio del alquiler?",
@@ -34,128 +40,124 @@ const EXAMPLES = [
 ]
 
 /** Clases de color por proveedor (escritas completas para que Tailwind las detecte). */
-const TONE = {
+const TONE: Record<Provider, { text: string; bg: string; border: string }> = {
+  ollama: { text: "text-deepseek", bg: "bg-deepseek", border: "border-deepseek" },
   openai: { text: "text-openai", bg: "bg-openai", border: "border-openai" },
   mistral: { text: "text-mistral", bg: "bg-mistral", border: "border-mistral" },
-  ollama: { text: "text-deepseek", bg: "bg-deepseek", border: "border-deepseek" },
-} as const
+}
 
-const STAGE_LABEL: Record<FailedError["stage"], string> = {
+const STAGE_LABEL: Record<DebateError["stage"], string> = {
   validation: "Petición no válida",
+  ollama: "Ha fallado Ollama (DeepSeek)",
   openai: "Ha fallado OpenAI",
   mistral: "Ha fallado Mistral",
-  ollama: "Ha fallado Ollama (DeepSeek)",
   server: "Error del servidor",
 }
 
-function hintFor(error: FailedError): string | null {
-  if (error.stage === "ollama" && error.kind === "unavailable")
-    return "Abre Ollama o ejecuta «ollama serve» y vuelve a intentarlo."
-  if (error.stage === "ollama" && error.kind === "config")
-    return "Descarga el modelo con «ollama pull deepseek-r1:8b»."
+function hintFor(error: DebateError): string | null {
+  if (error.stage === "ollama") return null // el mensaje de Ollama ya dice qué revisar
   if (error.kind === "timeout") return "El modelo ha tardado demasiado. Vuelve a intentarlo."
-  if (error.kind === "config") return "Revisa las claves en .env.local y reinicia el servidor."
+  if (error.kind === "config") return "Revisa las claves en .env.local (o en Vercel) y reinicia el servidor."
   if (error.kind === "http") return "Revisa la clave, el saldo de la cuenta o el nombre del modelo."
   return null
 }
+
+/** Quita el razonamiento <think> mientras se escribe en directo. */
+const visible = (text: string) =>
+  text.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^[\s\S]*<\/think>/, "").trimStart()
 
 export function Debate() {
   const [input, setInput] = React.useState("")
   const [profiles, setProfiles] = React.useState<Record<DebaterId, ProfileId>>(DEFAULT_PROFILES)
   const [question, setQuestion] = React.useState("")
   const [turns, setTurns] = React.useState<DebateTurn[]>([])
-  const [speaking, setSpeaking] = React.useState<Speaking>(null)
+  const [live, setLive] = React.useState<Live>(null)
   const [moderation, setModeration] = React.useState<Moderation | null>(null)
-  const [result, setResult] = React.useState<DebateSuccess | null>(null)
-  const [error, setError] = React.useState<FailedError | null>(null)
+  const [error, setError] = React.useState<DebateError | null>(null)
   const [status, setStatus] = React.useState<Status>("idle")
   const abortRef = React.useRef<AbortController | null>(null)
   const bottomRef = React.useRef<HTMLDivElement>(null)
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" })
-  }, [turns, speaking, moderation, error])
+  }, [turns, live, moderation, error])
 
   React.useEffect(() => () => abortRef.current?.abort(), [])
 
   const running = status === "running"
 
-  async function start(text: string) {
+  async function runDebate(text: string) {
     const q = text.trim()
     if (!q || running) return
 
     const controller = new AbortController()
+    const { signal } = controller
     abortRef.current = controller
+    const names = speakerNames(profiles)
+    const state: DebateState = { question: q, profiles, turns: [] }
+
     setQuestion(q)
     setInput("")
     setTurns([])
     setModeration(null)
-    setResult(null)
     setError(null)
-    setSpeaking(null)
     setStatus("running")
 
-    const handle = (event: DebateEvent) => {
-      if (event.type === "speaking") setSpeaking(event)
-      else if (event.type === "turn") setTurns((prev) => [...prev, event.turn])
-      else if (event.type === "done") {
-        setResult(event.result)
-        setModeration(event.result.moderation)
-        setTurns(event.result.turns)
-        setStatus("done")
-      } else {
-        setError(event.failure.error)
-        if (event.failure.turns) setTurns(event.failure.turns)
-        setStatus("error")
-      }
-    }
-
     try {
-      // Toda la coordinación ocurre en el servidor; aquí solo se leen los turnos según llegan.
-      const res = await fetch("/api/debate?stream=1", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: q, profiles }),
-        signal: controller.signal,
-      })
-      if (!res.ok || !res.body) {
-        const data = (await res.json().catch(() => null)) as DebateFailure | null
-        throw Object.assign(new Error(data?.error.message ?? `Error ${res.status}`), { failure: data })
-      }
+      // Antes de gastar llamadas de pago, se comprueba que Ollama responde desde este navegador.
+      await checkOllama(signal)
 
-      const reader = res.body.getReader()
-      const decoder = new TextDecoder()
-      let buffer = ""
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-        buffer += decoder.decode(value, { stream: true })
-        const lines = buffer.split("\n")
-        buffer = lines.pop() ?? ""
-        for (const line of lines) if (line.trim()) handle(JSON.parse(line) as DebateEvent)
+      for (let index = 0; index < DEBATE_TOTAL_TURNS; index++) {
+        const provider = speakerAt(index)
+
+        if (isSynthesisTurn(index)) {
+          setLive({ index, provider, text: "", synthesis: true })
+          setModeration(await requestSynthesis(state, signal))
+          break
+        }
+
+        // Cada persona habla a través de su IA. Si la respuesta llega vacía
+        // (a DeepSeek le pasa a veces) se reintenta una vez.
+        let reply = ""
+        for (let attempt = 0; attempt < MAX_ATTEMPTS && !reply; attempt++) {
+          let raw = ""
+          setLive({ index, provider, text: "" })
+          for await (const chunk of streamReply(provider, state, signal)) {
+            raw += chunk
+            setLive({ index, provider, text: visible(raw) })
+          }
+          reply = tidyReply(raw, names[provider])
+        }
+        if (!reply) {
+          throw new ReplyError({
+            stage: provider,
+            kind: "invalid",
+            message: `${names[provider]} (${PROVIDER_LABEL[provider]}) no respondió`,
+          })
+        }
+
+        state.turns.push(makeTurn(index, profiles, names, reply))
+        setTurns([...state.turns])
       }
-      if (buffer.trim()) handle(JSON.parse(buffer) as DebateEvent)
+      setStatus("done")
     } catch (e) {
-      if (controller.signal.aborted) {
+      if (signal.aborted) {
         setStatus("stopped")
       } else {
-        const failure = (e as { failure?: DebateFailure | null }).failure
         setError(
-          failure?.error ?? {
-            stage: "server",
-            kind: "network",
-            message: e instanceof Error ? e.message : String(e),
-          }
+          e instanceof ReplyError
+            ? e.info
+            : { stage: "server", kind: "unknown", message: e instanceof Error ? e.message : String(e) }
         )
         setStatus("error")
       }
     } finally {
-      setSpeaking(null)
-      setStatus((s) => (s === "running" ? "error" : s))
+      setLive(null)
     }
   }
 
-  const currentRound = speaking?.round ?? turns.at(-1)?.round ?? 0
+  const speaking = live?.provider ?? null
+  const currentRound = live ? roundAt(live.index) : (turns.at(-1)?.round ?? 0)
 
   return (
     <>
@@ -165,10 +167,10 @@ export function Debate() {
           <h1 className="truncate text-lg font-bold tracking-tight sm:text-xl">Mesa de debate IA</h1>
           <p className="text-muted-foreground text-xs">
             {running
-              ? speaking?.synthesis
-                ? "Cierre · síntesis de la mediadora"
+              ? live?.synthesis
+                ? `${MEDIATOR_NAME} prepara el balance final`
                 : `Ronda ${currentRound} de ${DEBATE_ROUNDS}`
-              : `${DEBATE_ROUNDS} rondas · la mediadora interviene al final de cada una`}
+              : `${DEBATE_ROUNDS} rondas · ${MEDIATOR_NAME} media al final de cada una`}
           </p>
         </div>
         <ThemeToggle />
@@ -178,32 +180,32 @@ export function Debate() {
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex items-stretch gap-2 sm:gap-3">
           <DebaterCard
-            provider="openai"
-            profile={profiles.openai}
+            provider="ollama"
+            profile={profiles.ollama}
             disabled={running}
-            speaking={speaking?.provider === "openai"}
-            onChange={(id) => setProfiles({ ...profiles, openai: id })}
+            speaking={speaking === "ollama"}
+            onChange={(id) => setProfiles({ ...profiles, ollama: id })}
           />
           <span className="text-muted-foreground self-center text-[10px] font-black tracking-[0.25em]">VS</span>
           <DebaterCard
-            provider="mistral"
-            profile={profiles.mistral}
+            provider="openai"
+            profile={profiles.openai}
             disabled={running}
-            speaking={speaking?.provider === "mistral"}
-            onChange={(id) => setProfiles({ ...profiles, mistral: id })}
+            speaking={speaking === "openai"}
+            onChange={(id) => setProfiles({ ...profiles, openai: id })}
             alignRight
           />
         </div>
         <div
           className={cn(
-            "bg-neu border-deepseek flex items-center gap-2 self-center rounded-full border px-4 py-1.5 text-xs transition-shadow",
-            speaking?.provider === "ollama" ? "shadow-neu-inset" : "shadow-neu-sm"
+            "bg-neu border-mistral flex items-center gap-2 self-center rounded-full border px-4 py-1.5 text-xs transition-shadow",
+            speaking === "mistral" ? "shadow-neu-inset" : "shadow-neu-sm"
           )}
         >
-          <span className="bg-deepseek size-2 rounded-full" />
+          <span className="bg-mistral size-2 rounded-full" />
           <span className="font-semibold">{MEDIATOR_NAME}</span>
-          <span className="text-muted-foreground">· Mediadora · {PROVIDER_LABEL.ollama}</span>
-          {speaking?.provider === "ollama" && <span className="text-deepseek animate-pulse">· hablando</span>}
+          <span className="text-muted-foreground">· Mediadora · {PROVIDER_LABEL.mistral}</span>
+          {speaking === "mistral" && <span className="text-mistral animate-pulse">· hablando</span>}
         </div>
       </div>
 
@@ -212,8 +214,8 @@ export function Debate() {
         {status === "idle" && (
           <div className="m-auto flex max-w-sm flex-col items-center gap-4 text-center">
             <p className="text-muted-foreground text-sm">
-              Elige la personalidad de cada IA y escribe una pregunta. Debatirán durante {DEBATE_ROUNDS}{" "}
-              rondas y {MEDIATOR_NAME} intentará que lleguen a un acuerdo.
+              Escribe una pregunta: {getProfile(profiles.ollama).name} y {getProfile(profiles.openai).name} la
+              debatirán durante {DEBATE_ROUNDS} rondas y {MEDIATOR_NAME} intentará que lleguen a un acuerdo.
             </p>
             <div className="flex flex-wrap justify-center gap-2">
               {EXAMPLES.map((q) => (
@@ -233,7 +235,7 @@ export function Debate() {
         {question && (
           <div className="bg-neu shadow-neu-sm self-center rounded-2xl px-4 py-2.5 text-center text-sm">
             <span className="text-muted-foreground block text-[10px] font-bold tracking-widest uppercase">
-              Pregunta
+              Tema del público
             </span>
             {question}
           </div>
@@ -242,26 +244,31 @@ export function Debate() {
         {turns.map((t, i) => (
           <React.Fragment key={t.index}>
             {(i === 0 || turns[i - 1].round !== t.round) && <RoundDivider round={t.round} />}
-            <TurnBubble turn={t} />
+            <TurnBubble provider={t.provider} speaker={t.speaker} text={t.text} />
           </React.Fragment>
         ))}
 
-        {speaking && !speaking.synthesis && (
+        {live && !live.synthesis && (
           <>
-            {turns.at(-1)?.round !== speaking.round && <RoundDivider round={speaking.round} />}
-            <TypingBubble provider={speaking.provider} profiles={profiles} />
+            {turns.at(-1)?.round !== roundAt(live.index) && <RoundDivider round={roundAt(live.index)} />}
+            <TurnBubble
+              provider={live.provider}
+              speaker={speakerNames(profiles)[live.provider]}
+              text={live.text}
+              typing
+            />
           </>
         )}
-        {speaking?.synthesis && (
-          <p className="text-deepseek animate-pulse self-center text-xs">
+        {live?.synthesis && (
+          <p className="text-mistral animate-pulse self-center text-xs">
             {MEDIATOR_NAME} está preparando el balance final…
           </p>
         )}
 
-        {moderation && <Synthesis moderation={moderation} result={result} />}
+        {moderation && <Synthesis moderation={moderation} />}
 
         {status === "stopped" && <p className="text-muted-foreground self-center text-xs">Debate detenido</p>}
-        {status === "error" && error && <ErrorNote error={error} onRetry={() => start(question)} />}
+        {status === "error" && error && <ErrorNote error={error} onRetry={() => runDebate(question)} />}
         <div ref={bottomRef} />
       </div>
 
@@ -269,7 +276,7 @@ export function Debate() {
       <form
         onSubmit={(e) => {
           e.preventDefault()
-          start(input)
+          runDebate(input)
         }}
         className="mt-4 flex gap-2 sm:gap-3"
       >
@@ -277,7 +284,9 @@ export function Debate() {
           value={input}
           onChange={(e) => setInput(e.target.value)}
           maxLength={MAX_QUESTION_CHARS}
-          placeholder={running ? "Debatiendo…" : "Propón una pregunta para debatir…"}
+          placeholder={
+            running ? `Debatiendo… ${turns.length}/${DEBATE_TOTAL_TURNS}` : "Propón un tema u opinión para debatir…"
+          }
           aria-label="Pregunta del debate"
           disabled={running}
           autoFocus
@@ -321,7 +330,6 @@ function DebaterCard({
   onChange: (id: ProfileId) => void
   alignRight?: boolean
 }) {
-  const p = getProfile(profile)
   return (
     <div
       className={cn(
@@ -351,7 +359,7 @@ function DebaterCard({
           </option>
         ))}
       </select>
-      <span className="text-muted-foreground block truncate text-[11px]">{p.description}</span>
+      <span className="text-muted-foreground block truncate text-[11px]">{getProfile(profile).description}</span>
     </div>
   )
 }
@@ -363,94 +371,85 @@ function RoundDivider({ round }: { round: number }) {
       className="text-muted-foreground mt-1 flex items-center gap-3 text-[10px] font-bold tracking-widest uppercase"
     >
       <span className="bg-border h-px flex-1" />
-      Ronda {round}/{DEBATE_ROUNDS}
+      {round === DEBATE_ROUNDS ? "Ronda final" : `Ronda ${round}/${DEBATE_ROUNDS}`}
       <span className="bg-border h-px flex-1" />
     </div>
   )
 }
 
-function TurnBubble({ turn }: { turn: DebateTurn }) {
-  const mediator = turn.role === "mediator"
-  const left = turn.provider === "openai"
+function TurnBubble({
+  provider,
+  speaker,
+  text,
+  typing = false,
+}: {
+  provider: Provider
+  speaker: string
+  text: string
+  typing?: boolean
+}) {
+  const mediator = provider === "mistral"
   return (
     <div
       className={cn(
-        "bg-neu animate-rise max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+        "bg-neu shadow-neu-sm max-w-[85%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed",
+        !typing && "animate-rise",
         mediator
-          ? "border-deepseek shadow-neu-sm self-center border-t-2 text-center"
-          : cn("shadow-neu-sm", left ? "self-start rounded-bl-md border-l-4" : "self-end rounded-br-md border-r-4"),
-        !mediator && TONE[turn.provider].border
+          ? "border-mistral self-center border-t-2 text-center"
+          : provider === "ollama"
+            ? "self-start rounded-bl-md border-l-4"
+            : "self-end rounded-br-md border-r-4",
+        TONE[provider].border
       )}
     >
-      <span className={cn("mb-0.5 block text-xs font-semibold", TONE[turn.provider].text)}>
-        {turn.speaker}
+      <span className={cn("mb-0.5 block text-xs font-semibold", TONE[provider].text)}>
+        {speaker}
         <span className="text-muted-foreground font-normal">
           {" "}
-          · {mediator ? "Mediadora" : PROVIDER_LABEL[turn.provider]}
+          · {mediator ? `Mediadora · ${PROVIDER_LABEL.mistral}` : PROVIDER_LABEL[provider]}
         </span>
       </span>
-      <p className="whitespace-pre-wrap">{turn.text}</p>
-    </div>
-  )
-}
-
-function TypingBubble({
-  provider,
-  profiles,
-}: {
-  provider: SpeakerProvider
-  profiles: Record<DebaterId, ProfileId>
-}) {
-  const name = provider === "ollama" ? MEDIATOR_NAME : getProfile(profiles[provider]).name
-  return (
-    <div
-      className={cn(
-        "bg-neu shadow-neu-sm rounded-2xl px-4 py-2.5 text-xs",
-        provider === "openai" ? "self-start" : provider === "mistral" ? "self-end" : "self-center"
+      {text ? (
+        <p className="whitespace-pre-wrap">{text}</p>
+      ) : (
+        <span className="text-muted-foreground animate-pulse">Pensando…</span>
       )}
-    >
-      <span className={cn("font-semibold", TONE[provider].text)}>{name}</span>
-      <span className="text-muted-foreground"> está escribiendo</span>
-      <span className="ml-1 inline-flex gap-0.5 align-middle">
-        {[0, 1, 2].map((i) => (
-          <span
-            key={i}
-            className={cn("size-1 animate-pulse rounded-full", TONE[provider].bg)}
-            style={{ animationDelay: `${i * 200}ms` }}
-          />
-        ))}
-      </span>
     </div>
   )
 }
 
-function Synthesis({ moderation: m, result }: { moderation: Moderation; result: DebateSuccess | null }) {
+function Synthesis({ moderation: m }: { moderation: Moderation }) {
   return (
     <section
       aria-label="Balance final de la mediadora"
-      className="bg-neu shadow-neu-sm border-deepseek animate-rise mt-2 rounded-2xl border-t-4 p-4 text-sm"
+      className="bg-neu shadow-neu-sm border-mistral animate-rise mt-2 rounded-2xl border-t-4 p-4 text-sm"
     >
-      <span className="text-deepseek block text-xs font-semibold">
-        Balance final · {MEDIATOR_NAME} ({PROVIDER_LABEL.ollama})
+      <span className="text-mistral block text-xs font-semibold">
+        Balance final · {MEDIATOR_NAME} ({PROVIDER_LABEL.mistral})
       </span>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Points title="Acuerdos" items={m.agreements} empty="No llegaron a ningún acuerdo." agree />
         <Points title="Desacuerdos" items={m.disagreements} empty="Sin desacuerdos destacados." />
       </div>
       <p className="mt-3">
-        <span className="text-deepseek text-[10px] font-bold tracking-widest uppercase">Cuestión abierta · </span>
+        <span className="text-mistral text-[10px] font-bold tracking-widest uppercase">Cuestión abierta · </span>
         <span className="font-medium">{m.openQuestion}</span>
       </p>
-      {result && (
-        <p className="text-muted-foreground mt-3 text-[10px]">
-          Debate {result.id} · {(result.durationMs / 1000).toFixed(0)} s
-        </p>
-      )}
     </section>
   )
 }
 
-function Points({ title, items, empty, agree = false }: { title: string; items: string[]; empty: string; agree?: boolean }) {
+function Points({
+  title,
+  items,
+  empty,
+  agree = false,
+}: {
+  title: string
+  items: string[]
+  empty: string
+  agree?: boolean
+}) {
   const color = agree ? "text-agree" : "text-disagree"
   return (
     <div>
@@ -473,10 +472,13 @@ function Points({ title, items, empty, agree = false }: { title: string; items: 
   )
 }
 
-function ErrorNote({ error, onRetry }: { error: FailedError; onRetry: () => void }) {
+function ErrorNote({ error, onRetry }: { error: DebateError; onRetry: () => void }) {
   const hint = hintFor(error)
   return (
-    <div role="alert" className="bg-neu shadow-neu-sm border-destructive self-center rounded-2xl border-l-4 px-4 py-3 text-sm">
+    <div
+      role="alert"
+      className="bg-neu shadow-neu-sm border-destructive max-w-[95%] self-center rounded-2xl border-l-4 px-4 py-3 text-sm"
+    >
       <span className="text-destructive block font-semibold">⚠ {STAGE_LABEL[error.stage]}</span>
       <span className="block">{error.message}</span>
       {hint && <span className="text-muted-foreground mt-1 block text-xs">{hint}</span>}

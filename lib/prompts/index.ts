@@ -1,7 +1,9 @@
-// SOLO SERVIDOR: estos prompts no deben importarse desde componentes de cliente.
+// Prompts de las personalidades. Este módulo lo usa también el navegador
+// (para llamar a Ollama directamente), así que su contenido es visible en el cliente.
+// No pongas aquí nada secreto.
 import type { ProfileId } from "@/lib/profiles"
-import { AGORA_PROMPT } from "@/lib/server/prompt-agora"
-import { FERRAN_PROMPT } from "@/lib/server/prompt-ferran"
+import { AGORA_PROMPT } from "@/lib/prompts/agora"
+import { FERRAN_PROMPT } from "@/lib/prompts/ferran"
 
 const CLARA_PROMPT = `Eres Clara, una economista y analista de políticas públicas de centro, independiente de cualquier partido.
 
@@ -32,4 +34,4 @@ export function getProfilePrompt(id: ProfileId): string {
   return PROMPTS[id]
 }
 
-export { MODERATOR_PROMPT } from "@/lib/server/prompt-moderadora"
+export { IRIS_PROMPT } from "@/lib/prompts/iris"

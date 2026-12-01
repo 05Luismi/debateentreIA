@@ -1,22 +1,18 @@
-import {
-  DEBATE_ROUNDS,
-  type DebateEvent,
-  type DebateFailure,
-  type DebateSuccess,
-} from "@/lib/profiles"
-import { DebateError, runDebate, validateConfig, type DebateConfig } from "@/lib/server/debate"
+import { validateConfig } from "@/lib/debate"
+import { DEBATE_ROUNDS, type DebateFailure, type DebateSuccess } from "@/lib/profiles"
+import { DebateRunError, runDebate } from "@/lib/server/debate"
 import { log } from "@/lib/server/providers"
 
-// Un debate completo encadena unas 15 llamadas a modelos: puede tardar minutos.
+// Un debate completo encadena 15 llamadas a modelos: puede tardar minutos.
 // 300 s es el máximo que admite Vercel en el plan Hobby; un valor mayor hace fallar el despliegue.
 export const maxDuration = 300
 
 /**
- * POST /api/debate
- * Body: { "question": string, "profiles": { "openai": PerfilId, "mistral": PerfilId } }
+ * POST /api/debate — ejecuta el debate entero en el servidor y devuelve UN JSON.
+ * Body: { "question": string, "profiles": { "ollama": PerfilId, "openai": PerfilId } }
  *
- * - Por defecto devuelve UN JSON con todos los turnos y la síntesis (DebateSuccess / DebateFailure).
- * - Con ?stream=1 devuelve NDJSON (un DebateEvent por línea) para ver el debate en directo.
+ * DeepSeek se llama desde el servidor (OLLAMA_URL), así que este endpoint funciona en local
+ * o si el servidor puede alcanzar Ollama. La interfaz web, en cambio, llama a Ollama desde el navegador.
  */
 export async function POST(request: Request) {
   const id = crypto.randomUUID().slice(0, 8)
@@ -28,84 +24,45 @@ export async function POST(request: Request) {
     // Rechazo antes de contactar con ningún modelo.
     log(id, `✗ petición rechazada (400) sin llamar a ningún modelo · ${cfg.error}`)
     return Response.json(
-      {
-        ok: false,
-        id,
-        error: { stage: "validation", kind: "invalid_input", message: cfg.error },
-      } satisfies DebateFailure,
+      { ok: false, id, error: { stage: "validation", kind: "invalid_input", message: cfg.error } } satisfies DebateFailure,
       { status: 400 }
     )
   }
 
   log(
     id,
-    `nueva petición · openai=${cfg.profiles.openai} · mistral=${cfg.profiles.mistral} · rondas=${DEBATE_ROUNDS} · pregunta="${cfg.question.slice(0, 80)}"`
+    `nueva petición · deepseek=${cfg.profiles.ollama} · openai=${cfg.profiles.openai} · mediadora=mistral · rondas=${DEBATE_ROUNDS} · pregunta="${cfg.question.slice(0, 80)}"`
   )
 
-  const stream = new URL(request.url).searchParams.get("stream") === "1"
-  if (stream) return streamDebate(cfg, id, started, request.signal)
-
-  const outcome = await execute(cfg, id, started, request.signal)
-  return Response.json(outcome.body, { status: outcome.status })
-}
-
-/** Ejecuta el debate y lo traduce a una respuesta JSON (correcta o de error controlado). */
-async function execute(
-  cfg: DebateConfig,
-  id: string,
-  started: number,
-  signal: AbortSignal,
-  onEvent?: (e: DebateEvent) => void
-): Promise<{ status: number; body: DebateSuccess | DebateFailure }> {
   try {
-    const result = await runDebate(cfg, id, signal, onEvent)
+    const result = await runDebate(cfg, id, request.signal)
     const durationMs = Date.now() - started
-    log(id, `✓ debate completado en ${durationMs} ms (${result.turns.length} turnos + síntesis)`)
-    return {
-      status: 200,
-      body: { ok: true, id, question: cfg.question, rounds: DEBATE_ROUNDS, ...result, durationMs },
-    }
+    log(id, `✓ debate completado en ${durationMs} ms (${result.turns.length} turnos + balance final)`)
+    return Response.json({
+      ok: true,
+      id,
+      question: cfg.question,
+      rounds: DEBATE_ROUNDS,
+      ...result,
+      durationMs,
+    } satisfies DebateSuccess)
   } catch (e) {
-    if (e instanceof DebateError) {
+    if (e instanceof DebateRunError) {
       const { stage, kind, message, httpStatus } = e.failure
       log(id, `✗ debate abortado · falla ${stage} (${kind}) → HTTP ${httpStatus}`)
-      return { status: httpStatus, body: { ok: false, id, error: { stage, kind, message }, turns: e.turns } }
+      return Response.json(
+        { ok: false, id, error: { stage, kind, message }, turns: e.turns } satisfies DebateFailure,
+        { status: httpStatus }
+      )
     }
-    if (signal.aborted) {
+    if (request.signal.aborted) {
       log(id, "petición cancelada por el cliente")
-      return {
-        status: 499,
-        body: { ok: false, id, error: { stage: "server", kind: "aborted", message: "Petición cancelada" } },
-      }
+      return new Response(null, { status: 499 })
     }
-    // Error no previsto: no se exponen detalles internos al cliente.
     console.error(`[debate ${id}] error inesperado`, e)
-    return {
-      status: 500,
-      body: { ok: false, id, error: { stage: "server", kind: "internal", message: "Error interno del servidor" } },
-    }
+    return Response.json(
+      { ok: false, id, error: { stage: "server", kind: "internal", message: "Error interno del servidor" } } satisfies DebateFailure,
+      { status: 500 }
+    )
   }
-}
-
-function streamDebate(cfg: DebateConfig, id: string, started: number, signal: AbortSignal): Response {
-  const encoder = new TextEncoder()
-  const body = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (event: DebateEvent) => {
-        try {
-          controller.enqueue(encoder.encode(JSON.stringify(event) + "\n"))
-        } catch {
-          // el cliente ya se desconectó
-        }
-      }
-      const outcome = await execute(cfg, id, started, signal, send)
-      send(outcome.body.ok ? { type: "done", result: outcome.body } : { type: "error", failure: outcome.body })
-      try {
-        controller.close()
-      } catch {}
-    },
-  })
-  return new Response(body, {
-    headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache" },
-  })
 }
