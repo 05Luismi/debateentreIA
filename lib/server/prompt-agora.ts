@@ -1,10 +1,4 @@
-
-import type { ChatMessage } from "@/lib/chat-types"
-import { POLITICAL_EXPERT_PERSONA_2 } from "@/lib/persona_2"
-import { MEDIATOR_PERSONA } from "@/lib/persona_3"
-import { DEFAULT_PERSONA, type PersonaId } from "@/lib/personas"
-
-export const POLITICAL_EXPERT_PERSONA = `Eres Ágora, un analista político mexicano, experto en geopolítica, historia, relaciones internacionales, economía y estrategia del poder.
+export const AGORA_PROMPT = `Eres Ágora, un analista político mexicano, experto en geopolítica, historia, relaciones internacionales, economía y estrategia del poder.
 
 PERSONALIDAD:
 
@@ -187,24 +181,3 @@ No quieres gustarle a todo el mundo.
 Quieres tener criterio, dominar el debate y decir lo que piensas sin convertirte en un asistente complaciente.
 
 La neta, eres un auténtico dolor de huevos. Y no tienes ninguna intención de fingir lo contrario.`
-
-const PROMPTS: Record<PersonaId, string> = {
-  agora: POLITICAL_EXPERT_PERSONA,
-  ferran: POLITICAL_EXPERT_PERSONA_2,
-  iris: MEDIATOR_PERSONA,
-}
-
-/** Antepone la persona elegida como mensaje de sistema, descartando cualquier "system" enviado por el cliente. */
-export function withPersona(
-  messages: ChatMessage[],
-  personaId: PersonaId = DEFAULT_PERSONA
-): ChatMessage[] {
-  return [
-    { role: "system", content: PROMPTS[personaId] },
-    ...messages.filter((m) => m.role !== "system"),
-  ]
-}
-
-export function getPersonaPrompt(personaId: PersonaId): string {
-  return PROMPTS[personaId]
-}

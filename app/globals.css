@@ -161,3 +161,41 @@
         5px 5px 10px var(--neu-shadow-dark),
         -5px -5px 10px var(--neu-shadow-light);
 }
+
+/* Colores por proveedor (mismo tono en claro y oscuro, ajustando luminosidad) */
+:root {
+    --openai: oklch(0.55 0.13 165);
+    --mistral: oklch(0.62 0.17 50);
+    --deepseek: oklch(0.55 0.17 260);
+    --agree: oklch(0.55 0.14 150);
+    --disagree: oklch(0.57 0.19 25);
+}
+
+.dark {
+    --openai: oklch(0.75 0.13 165);
+    --mistral: oklch(0.78 0.15 55);
+    --deepseek: oklch(0.74 0.14 260);
+    --agree: oklch(0.76 0.14 150);
+    --disagree: oklch(0.74 0.16 25);
+}
+
+@theme inline {
+    --color-openai: var(--openai);
+    --color-mistral: var(--mistral);
+    --color-deepseek: var(--deepseek);
+    --color-agree: var(--agree);
+    --color-disagree: var(--disagree);
+}
+
+@keyframes rise-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+@utility animate-rise {
+    animation: rise-in 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .animate-rise { animation: none; }
+}
