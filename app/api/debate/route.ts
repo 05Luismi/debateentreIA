@@ -8,7 +8,8 @@ import { DebateError, runDebate, validateConfig, type DebateConfig } from "@/lib
 import { log } from "@/lib/server/providers"
 
 // Un debate completo encadena unas 15 llamadas a modelos: puede tardar minutos.
-export const maxDuration = 600
+// 300 s es el máximo que admite Vercel en el plan Hobby; un valor mayor hace fallar el despliegue.
+export const maxDuration = 300
 
 /**
  * POST /api/debate
