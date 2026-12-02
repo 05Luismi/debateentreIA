@@ -91,7 +91,11 @@ async function fetchJson(
       )
     }
     if (init.signal?.aborted) throw e // el cliente canceló la petición
-    throw new ProviderError(stage, "unavailable", `No se pudo conectar con ${LABEL[stage]} (${url.split("/").slice(0, 3).join("/")})`)
+    throw new ProviderError(
+      stage,
+      "unavailable",
+      `No se pudo conectar con ${LABEL[stage]} (${url.split("/").slice(0, 3).join("/")})`
+    )
   }
 
   let data: unknown
@@ -99,14 +103,22 @@ async function fetchJson(
     data = await res.json()
   } catch {
     if (timeout.aborted) {
-      throw new ProviderError(stage, "timeout", `${LABEL[stage]} no respondió en ${init.timeoutMs / 1000} s`)
+      throw new ProviderError(
+        stage,
+        "timeout",
+        `${LABEL[stage]} no respondió en ${init.timeoutMs / 1000} s`
+      )
     }
     data = undefined
   }
 
   if (!res.ok) {
-    const d = data as { error?: { message?: string } | string; message?: string } | undefined
-    const detail = typeof d?.error === "string" ? d.error : (d?.error?.message ?? d?.message ?? "")
+    const d = data as
+      { error?: { message?: string } | string; message?: string } | undefined
+    const detail =
+      typeof d?.error === "string"
+        ? d.error
+        : (d?.error?.message ?? d?.message ?? "")
     throw new ProviderError(
       stage,
       "http",
@@ -115,7 +127,11 @@ async function fetchJson(
     )
   }
   if (data === undefined) {
-    throw new ProviderError(stage, "invalid", `${LABEL[stage]} devolvió una respuesta que no es JSON`)
+    throw new ProviderError(
+      stage,
+      "invalid",
+      `${LABEL[stage]} devolvió una respuesta que no es JSON`
+    )
   }
   return data
 }
@@ -124,7 +140,11 @@ function prepare(stage: "openai" | "mistral", maxTokens: number) {
   const cfg = CONFIG[stage]
   const apiKey = cfg.apiKey()
   if (!apiKey) {
-    throw new ProviderError(stage, "config", `Falta la variable de entorno ${stage.toUpperCase()}_API_KEY en el servidor`)
+    throw new ProviderError(
+      stage,
+      "config",
+      `Falta la variable de entorno ${stage.toUpperCase()}_API_KEY en el servidor`
+    )
   }
   const extra: Record<string, unknown> =
     stage === "openai"
@@ -141,10 +161,18 @@ function prepare(stage: "openai" | "mistral", maxTokens: number) {
 export async function streamCompletion(
   stage: "openai" | "mistral",
   messages: ChatMessage[],
-  opts: { requestId: string; detail: string; signal?: AbortSignal; maxTokens: number }
+  opts: {
+    requestId: string
+    detail: string
+    signal?: AbortSignal
+    maxTokens: number
+  }
 ): Promise<ReadableStream<Uint8Array>> {
   const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
-  log(opts.requestId, `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail} (streaming)`)
+  log(
+    opts.requestId,
+    `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail} (streaming)`
+  )
   const started = Date.now()
 
   const timeout = AbortSignal.timeout(cfg.timeoutMs)
@@ -153,22 +181,49 @@ export async function streamCompletion(
   try {
     res = await fetch(`${cfg.url}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: cfg.model, messages, stream: true, ...extra }),
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        stream: true,
+        ...extra,
+      }),
       signal,
     })
   } catch (e) {
     if (opts.signal?.aborted) throw e
     const err = timeout.aborted
-      ? new ProviderError(stage, "timeout", `${LABEL[stage]} no respondió en ${cfg.timeoutMs / 1000} s`)
-      : new ProviderError(stage, "unavailable", `No se pudo conectar con ${LABEL[stage]}`)
+      ? new ProviderError(
+          stage,
+          "timeout",
+          `${LABEL[stage]} no respondió en ${cfg.timeoutMs / 1000} s`
+        )
+      : new ProviderError(
+          stage,
+          "unavailable",
+          `No se pudo conectar con ${LABEL[stage]}`
+        )
     log(opts.requestId, `✗ ${LABEL[stage]} · ${err.kind} · ${err.message}`)
     throw err
   }
   if (!res.ok || !res.body) {
-    const d = (await res.json().catch(() => ({}))) as { error?: { message?: string } | string; message?: string }
-    const detail = typeof d.error === "string" ? d.error : (d.error?.message ?? d.message ?? "")
-    const err = new ProviderError(stage, "http", `${LABEL[stage]} respondió ${res.status}${detail ? `: ${detail}` : ""}`, res.status)
+    const d = (await res.json().catch(() => ({}))) as {
+      error?: { message?: string } | string
+      message?: string
+    }
+    const detail =
+      typeof d.error === "string"
+        ? d.error
+        : (d.error?.message ?? d.message ?? "")
+    const err = new ProviderError(
+      stage,
+      "http",
+      `${LABEL[stage]} respondió ${res.status}${detail ? `: ${detail}` : ""}`,
+      res.status
+    )
     log(opts.requestId, `✗ ${LABEL[stage]} · http · ${err.message}`)
     throw err
   }
@@ -178,12 +233,17 @@ export async function streamCompletion(
   const encoder = new TextEncoder()
   let buffer = ""
   let chars = 0
-  const parse = (line: string, controller: TransformStreamDefaultController<Uint8Array>) => {
+  const parse = (
+    line: string,
+    controller: TransformStreamDefaultController<Uint8Array>
+  ) => {
     if (!line.startsWith("data:")) return
     const payload = line.slice(5).trim()
     if (!payload || payload === "[DONE]") return
     try {
-      const data = JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] }
+      const data = JSON.parse(payload) as {
+        choices?: { delta?: { content?: unknown } }[]
+      }
       const text = data.choices?.[0]?.delta?.content
       if (typeof text === "string" && text) {
         chars += text.length
@@ -203,7 +263,10 @@ export async function streamCompletion(
       },
       flush(controller) {
         parse(buffer, controller)
-        log(opts.requestId, `← ${LABEL[stage]} OK · ${Date.now() - started} ms · ${chars} caracteres`)
+        log(
+          opts.requestId,
+          `← ${LABEL[stage]} OK · ${Date.now() - started} ms · ${chars} caracteres`
+        )
       },
     })
   )
@@ -213,39 +276,70 @@ export async function streamCompletion(
 export async function chatCompletion(
   stage: "openai" | "mistral",
   messages: ChatMessage[],
-  opts: { requestId: string; detail: string; signal?: AbortSignal; maxTokens: number; json?: boolean }
+  opts: {
+    requestId: string
+    detail: string
+    signal?: AbortSignal
+    maxTokens: number
+    json?: boolean
+  }
 ): Promise<{ text: string; truncated: boolean }> {
   const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
   // Salida JSON garantizada (la usa el balance final de la mediadora).
   if (opts.json) extra.response_format = { type: "json_object" }
 
-  log(opts.requestId, `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail}`)
+  log(
+    opts.requestId,
+    `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail}`
+  )
   const started = Date.now()
   try {
     const data = (await fetchJson(stage, `${cfg.url}/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
       body: JSON.stringify({ model: cfg.model, messages, ...extra }),
       timeoutMs: cfg.timeoutMs,
       signal: opts.signal,
-    })) as { choices?: { message?: { content?: unknown }; finish_reason?: string }[] }
+    })) as {
+      choices?: { message?: { content?: unknown }; finish_reason?: string }[]
+    }
 
     const choice = data.choices?.[0]
-    const text = typeof choice?.message?.content === "string" ? choice.message.content.trim() : ""
-    if (!text) throw new ProviderError(stage, "invalid", `${LABEL[stage]} devolvió una respuesta vacía`)
+    const text =
+      typeof choice?.message?.content === "string"
+        ? choice.message.content.trim()
+        : ""
+    if (!text)
+      throw new ProviderError(
+        stage,
+        "invalid",
+        `${LABEL[stage]} devolvió una respuesta vacía`
+      )
 
-    log(opts.requestId, `← ${LABEL[stage]} OK · ${Date.now() - started} ms · ${text.length} caracteres`)
+    log(
+      opts.requestId,
+      `← ${LABEL[stage]} OK · ${Date.now() - started} ms · ${text.length} caracteres`
+    )
     return { text, truncated: choice?.finish_reason === "length" }
   } catch (e) {
     if (e instanceof ProviderError) {
-      log(opts.requestId, `✗ ${LABEL[stage]} · ${e.kind} · ${Date.now() - started} ms · ${e.message}`)
+      log(
+        opts.requestId,
+        `✗ ${LABEL[stage]} · ${e.kind} · ${Date.now() - started} ms · ${e.message}`
+      )
     }
     throw e
   }
 }
 
 /** Comprueba rápido que Ollama está levantado y que tiene el modelo descargado. */
-export async function checkOllama(requestId: string, signal?: AbortSignal): Promise<void> {
+export async function checkOllama(
+  requestId: string,
+  signal?: AbortSignal
+): Promise<void> {
   const cfg = CONFIG.ollama
   log(requestId, `→ Ollama · comprobando disponibilidad en ${cfg.url}`)
   try {
@@ -265,7 +359,8 @@ export async function checkOllama(requestId: string, signal?: AbortSignal): Prom
     }
     log(requestId, `← Ollama disponible · modelo ${cfg.model} presente`)
   } catch (e) {
-    if (e instanceof ProviderError) log(requestId, `✗ Ollama · ${e.kind} · ${e.message}`)
+    if (e instanceof ProviderError)
+      log(requestId, `✗ Ollama · ${e.kind} · ${e.message}`)
     throw e
   }
 }
@@ -273,10 +368,19 @@ export async function checkOllama(requestId: string, signal?: AbortSignal): Prom
 /** Llamada a Ollama (/api/chat). Con `format` pide salida JSON estructurada. */
 async function ollamaChat(
   messages: ChatMessage[],
-  opts: { requestId: string; detail: string; signal?: AbortSignal; format?: object; numPredict: number }
+  opts: {
+    requestId: string
+    detail: string
+    signal?: AbortSignal
+    format?: object
+    numPredict: number
+  }
 ): Promise<string> {
   const cfg = CONFIG.ollama
-  log(opts.requestId, `→ Ollama/DeepSeek · modelo ${cfg.model} · ${opts.detail}`)
+  log(
+    opts.requestId,
+    `→ Ollama/DeepSeek · modelo ${cfg.model} · ${opts.detail}`
+  )
   const started = Date.now()
   try {
     const data = (await fetchJson("ollama", `${cfg.url}/api/chat`, {
@@ -289,33 +393,55 @@ async function ollamaChat(
         think: false,
         ...(opts.format ? { format: opts.format } : {}),
         // DeepSeek R1 puede razonar aunque se pida think:false: num_predict deja margen para ello.
-        options: { num_ctx: 8192, num_predict: opts.numPredict, temperature: 0.5, top_p: 0.95 },
+        options: {
+          num_ctx: 8192,
+          num_predict: opts.numPredict,
+          temperature: 0.5,
+          top_p: 0.95,
+        },
       }),
       timeoutMs: cfg.timeoutMs,
       signal: opts.signal,
     })) as { message?: { content?: string }; error?: string }
 
-    if (data.error) throw new ProviderError("ollama", "http", `Ollama: ${data.error}`)
+    if (data.error)
+      throw new ProviderError("ollama", "http", `Ollama: ${data.error}`)
     // Quita el razonamiento <think>…</think> si el modelo lo incluye en la respuesta.
     const text = (data.message?.content ?? "")
       .replace(/<think>[\s\S]*?<\/think>/g, "")
       .replace(/^[\s\S]*<\/think>/, "")
       .trim()
-    if (!text) throw new ProviderError("ollama", "invalid", "DeepSeek devolvió una respuesta vacía")
-    log(opts.requestId, `← Ollama/DeepSeek OK · ${Date.now() - started} ms · ${text.length} caracteres`)
+    if (!text)
+      throw new ProviderError(
+        "ollama",
+        "invalid",
+        "DeepSeek devolvió una respuesta vacía"
+      )
+    log(
+      opts.requestId,
+      `← Ollama/DeepSeek OK · ${Date.now() - started} ms · ${text.length} caracteres`
+    )
     return text
   } catch (e) {
     if (e instanceof ProviderError) {
-      log(opts.requestId, `✗ Ollama/DeepSeek · ${e.kind} · ${Date.now() - started} ms · ${e.message}`)
+      log(
+        opts.requestId,
+        `✗ Ollama/DeepSeek · ${e.kind} · ${Date.now() - started} ms · ${e.message}`
+      )
     }
     throw e
   }
 }
 
-/** Intervención de texto de DeepSeek (usada por /api/debate, que se ejecuta en el servidor). */
-export function ollamaText(
+/** Conclusión de DeepSeek en JSON (usada por /api/debate, que se ejecuta en el servidor). */
+export function ollamaJson(
   messages: ChatMessage[],
-  opts: { requestId: string; detail: string; signal?: AbortSignal }
+  opts: {
+    requestId: string
+    detail: string
+    format: object
+    signal?: AbortSignal
+  }
 ): Promise<string> {
-  return ollamaChat(messages, { ...opts, numPredict: 1024 })
+  return ollamaChat(messages, { ...opts, numPredict: 2048 })
 }

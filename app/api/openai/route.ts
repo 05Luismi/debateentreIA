@@ -1,6 +1,6 @@
 import { handleTurn } from "@/lib/server/turn-route"
 
-// Un turno del debate a través de la API de OpenAI (contendiente).
+// Un turno del debate a través de la API de OpenAI (participante 1).
 // La API key se lee en el servidor y nunca llega al navegador.
 export const maxDuration = 60
 

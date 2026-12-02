@@ -1,14 +1,14 @@
 // SOLO SERVIDOR: ejecuta el debate completo de una vez (endpoint /api/debate, respuesta JSON).
 //
-// Cada ronda: DeepSeek (Ollama) → OpenAI → Iris (Mistral, mediadora).
-// En la ronda 5 Iris cierra con el balance final: acuerdos, desacuerdos y cuestión abierta.
+// Cada ronda: OpenAI → Mistral, cada uno con la personalidad elegida.
+// Al final, Iris (DeepSeek en Ollama) presenta acuerdos, desacuerdos y una cuestión abierta.
 import {
   REPLY_MAX_TOKENS,
+  SYNTHESIS_SCHEMA,
   buildSynthesisMessages,
   buildTurnMessages,
   makeTurn,
   parseSynthesis,
-  speakerNames,
   tidyReply,
   type DebateConfig,
 } from "@/lib/debate"
@@ -24,7 +24,13 @@ import {
   type DebateTurn,
   type Moderation,
 } from "@/lib/profiles"
-import { CONFIG, ProviderError, chatCompletion, checkOllama, ollamaText } from "@/lib/server/providers"
+import {
+  CONFIG,
+  ProviderError,
+  chatCompletion,
+  checkOllama,
+  ollamaJson,
+} from "@/lib/server/providers"
 
 export class DebateRunError extends Error {
   constructor(
@@ -35,45 +41,62 @@ export class DebateRunError extends Error {
   }
 }
 
-/** Balance final de Iris (Mistral) en formato JSON. Un reintento si el formato no es válido. */
-export async function synthesize(state: DebateState, requestId: string, signal?: AbortSignal): Promise<Moderation> {
+/** Conclusión de Iris (DeepSeek) en formato JSON. Un reintento si el formato no es válido. */
+export async function synthesize(
+  state: DebateState,
+  requestId: string,
+  signal?: AbortSignal
+): Promise<Moderation> {
   const messages = buildSynthesisMessages(state)
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const { text } = await chatCompletion(MEDIATOR, messages, {
+    const text = await ollamaJson(messages, {
       requestId,
-      detail: `balance final de ${MEDIATOR_NAME} (intento ${attempt})`,
+      detail: `conclusión de ${MEDIATOR_NAME} (intento ${attempt})`,
+      format: SYNTHESIS_SCHEMA,
       signal,
-      maxTokens: 600,
-      json: true,
     })
     const parsed = parseSynthesis(text)
     if (parsed) {
-      return { provider: "mistral", speaker: `${MEDIATOR_NAME} · ${PROVIDER_LABEL.mistral}`, ...parsed }
+      return {
+        provider: MEDIATOR,
+        speaker: `${MEDIATOR_NAME} · ${PROVIDER_LABEL[MEDIATOR]}`,
+        ...parsed,
+      }
     }
   }
-  throw new ProviderError("mistral", "invalid", "La síntesis de Mistral no tiene acuerdos, desacuerdos y cuestión abierta")
+  throw new ProviderError(
+    "ollama",
+    "invalid",
+    "La conclusión de DeepSeek no tiene acuerdos, desacuerdos y cuestión abierta"
+  )
 }
 
-export async function runDebate(cfg: DebateConfig, requestId: string, signal?: AbortSignal) {
-  const names = speakerNames(cfg.profiles)
+export async function runDebate(
+  cfg: DebateConfig,
+  requestId: string,
+  signal?: AbortSignal
+) {
   const state: DebateState = { ...cfg, turns: [] }
 
   try {
     // Si Ollama no está, se avisa antes de gastar llamadas a las APIs de pago.
     await checkOllama(requestId, signal)
 
-    // Todos los turnos menos el último (que es el balance final).
-    for (let index = 0; index < DEBATE_TOTAL_TURNS - 1; index++) {
+    for (let index = 0; index < DEBATE_TOTAL_TURNS; index++) {
       const provider = speakerAt(index)
-      const messages = buildTurnMessages(state)
-      const detail = `ronda ${roundAt(index)} · ${provider === MEDIATOR ? "mediación" : `perfil ${cfg.profiles[provider as (typeof DEBATERS)[number]]}`}`
-
-      const raw =
-        provider === "ollama"
-          ? await ollamaText(messages, { requestId, detail, signal })
-          : (await chatCompletion(provider, messages, { requestId, detail, signal, maxTokens: REPLY_MAX_TOKENS })).text
-
-      state.turns.push(makeTurn(index, cfg.profiles, names, tidyReply(raw, names[provider])))
+      const { text } = await chatCompletion(
+        provider,
+        buildTurnMessages(state),
+        {
+          requestId,
+          detail: `ronda ${roundAt(index)} · perfil ${cfg.profiles[provider]}`,
+          signal,
+          maxTokens: REPLY_MAX_TOKENS,
+        }
+      )
+      state.turns.push(
+        makeTurn(index, cfg.profiles, tidyReply(text, PROVIDER_LABEL[provider]))
+      )
     }
 
     const moderation = await synthesize(state, requestId, signal)
@@ -83,10 +106,16 @@ export async function runDebate(cfg: DebateConfig, requestId: string, signal?: A
           provider,
           role: "debater" as const,
           profile: cfg.profiles[provider],
-          speaker: names[provider],
+          speaker: PROVIDER_LABEL[provider],
           model: CONFIG[provider].model,
         })),
-        { provider: MEDIATOR, role: "mediator" as const, profile: null, speaker: MEDIATOR_NAME, model: CONFIG.mistral.model },
+        {
+          provider: MEDIATOR,
+          role: "moderator" as const,
+          profile: null,
+          speaker: MEDIATOR_NAME,
+          model: CONFIG.ollama.model,
+        },
       ],
       turns: state.turns,
       moderation,

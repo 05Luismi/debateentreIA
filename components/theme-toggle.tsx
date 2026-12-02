@@ -20,7 +20,7 @@ export function ThemeToggle() {
       onClick={() => setTheme(isDark ? "light" : "dark")}
       title="Cambiar tema (tecla D)"
       aria-label={isDark ? "Cambiar a tema claro" : "Cambiar a tema oscuro"}
-      className="bg-neu shadow-neu-sm active:shadow-neu-inset grid size-10 shrink-0 place-items-center rounded-full text-lg transition-shadow"
+      className="grid size-10 shrink-0 place-items-center rounded-full bg-neu text-lg shadow-neu-sm transition-shadow active:shadow-neu-inset"
     >
       {mounted ? (isDark ? "☀" : "☾") : ""}
     </button>

@@ -1,14 +1,61 @@
 // Catálogo de personalidades, reparto de papeles y tipos compartidos por cliente y servidor.
 //
-// Reparto (como en el proyecto original):
-//   - DeepSeek (Ollama)  → contendiente 1, por defecto Ágora  (lib/prompts/agora.ts)
-//   - OpenAI             → contendiente 2, por defecto Ferrán (lib/prompts/ferran.ts)
-//   - Mistral            → Iris, la mediadora                 (lib/prompts/iris.ts)
+// Reparto:
+//   - OpenAI   → participante 1 (personalidad elegible)
+//   - Mistral  → participante 2 (personalidad elegible)
+//   - DeepSeek → Iris, la moderadora, ejecutada en local con Ollama. Al final del
+//                debate presenta acuerdos, desacuerdos y una cuestión abierta.
 
+/** Personalidades: cómo argumenta cada participante. El `id` es lo que viaja a la API. */
 export const PROFILES = [
-  { id: "agora", name: "Ágora", description: "Izquierda · mexicano, cínico y provocador" },
-  { id: "ferran", name: "Ferrán", description: "Derecha · radical, autoritario, de mano dura" },
-  { id: "clara", name: "Clara", description: "Centro · técnica, pragmática, habla con datos" },
+  {
+    id: "analitica",
+    name: "Analítica",
+    description:
+      "Divide el problema en partes y explica los supuestos de su argumento.",
+  },
+  {
+    id: "esceptica",
+    name: "Escéptica",
+    description:
+      "Cuestiona las afirmaciones, pide evidencias y busca contraejemplos.",
+  },
+  {
+    id: "pragmatica",
+    name: "Pragmática",
+    description:
+      "Propone soluciones aplicables y explica cómo llevarlas a la práctica.",
+  },
+  {
+    id: "creativa",
+    name: "Creativa",
+    description:
+      "Explora alternativas poco habituales y las ilustra con ejemplos.",
+  },
+  {
+    id: "empatica",
+    name: "Empática",
+    description:
+      "Examina cómo afectaría cada decisión a las personas implicadas.",
+  },
+  {
+    id: "estratega",
+    name: "Estratega",
+    description:
+      "Compara las consecuencias a corto y largo plazo y establece prioridades.",
+  },
+  {
+    id: "pedagogica",
+    name: "Pedagógica",
+    description:
+      "Explica las ideas con ejemplos sencillos y preguntas que ayudan a entenderlas.",
+  },
+  {
+    id: "conciliadora",
+    name: "Conciliadora",
+    description:
+      "Busca puntos en común y propone acuerdos entre posturas distintas.",
+  },
 ] as const
 
 export type ProfileId = (typeof PROFILES)[number]["id"]
@@ -22,37 +69,38 @@ export function getProfile(id: ProfileId) {
   return PROFILES.find((p) => p.id === id)!
 }
 
-export type Provider = "ollama" | "openai" | "mistral"
+export type Provider = "openai" | "mistral" | "ollama"
 
-/** Los dos contendientes, en orden de palabra. */
-export const DEBATERS = ["ollama", "openai"] as const
+/** Los dos participantes, en orden de palabra. */
+export const DEBATERS = ["openai", "mistral"] as const
 export type DebaterId = (typeof DEBATERS)[number]
 
-/** La mediadora (Iris) habla a través de Mistral. */
-export const MEDIATOR = "mistral" as const
+/** La moderadora (Iris) habla a través de DeepSeek en Ollama. */
+export const MEDIATOR = "ollama" as const
 export const MEDIATOR_NAME = "Iris"
 
+/** Nombre con el que se identifica a cada participante. */
 export const PROVIDER_LABEL: Record<Provider, string> = {
-  ollama: "DeepSeek · Ollama",
   openai: "OpenAI",
   mistral: "Mistral",
+  ollama: "DeepSeek · Ollama",
 }
 
 export const DEFAULT_PROFILES: Record<DebaterId, ProfileId> = {
-  ollama: "agora",
-  openai: "ferran",
+  openai: "analitica",
+  mistral: "esceptica",
 }
 
 /** Orden de palabra dentro de cada ronda. */
-export const DEBATE_ORDER: Provider[] = [...DEBATERS, MEDIATOR]
-export const DEBATE_ROUNDS = 5
-/** 5 rondas × 3 turnos. El último turno de Iris es el balance final (síntesis). */
+export const DEBATE_ORDER: DebaterId[] = [...DEBATERS]
+export const DEBATE_ROUNDS = 3
+/** Intervenciones de los participantes (3 rondas × 2). La síntesis va aparte. */
 export const DEBATE_TOTAL_TURNS = DEBATE_ROUNDS * DEBATE_ORDER.length
 export const MAX_QUESTION_CHARS = 500
-export const MAX_TURN_CHARS = 700
+export const MAX_TURN_CHARS = 900
 
 /** Quién habla en el turno `index` (0-based). */
-export function speakerAt(index: number): Provider {
+export function speakerAt(index: number): DebaterId {
   return DEBATE_ORDER[index % DEBATE_ORDER.length]
 }
 
@@ -61,20 +109,16 @@ export function roundAt(index: number): number {
   return Math.floor(index / DEBATE_ORDER.length) + 1
 }
 
-/** El último turno es el balance final de la mediadora. */
-export function isSynthesisTurn(index: number): boolean {
-  return index === DEBATE_TOTAL_TURNS - 1
-}
-
 // ---- Tipos de datos ----
 
 export type DebateTurn = {
   index: number
   round: number
-  /** "debater" = DeepSeek u OpenAI; "mediator" = Iris (Mistral). */
-  role: "debater" | "mediator"
-  provider: Provider
-  profile: ProfileId | null
+  role: "debater"
+  provider: DebaterId
+  /** Personalidad con la que argumenta. */
+  profile: ProfileId
+  /** Nombre visible: "OpenAI" o "Mistral". */
   speaker: string
   text: string
 }
@@ -86,15 +130,17 @@ export type DebateState = {
   turns: DebateTurn[]
 }
 
+/** Conclusión de la moderadora. */
 export type Moderation = {
-  provider: "mistral"
+  provider: "ollama"
   speaker: string
   agreements: string[]
   disagreements: string[]
   openQuestion: string
 }
 
-export type FailedStage = "validation" | "ollama" | "openai" | "mistral" | "server"
+export type FailedStage =
+  "validation" | "ollama" | "openai" | "mistral" | "server"
 
 export type DebateError = { stage: FailedStage; kind: string; message: string }
 
@@ -105,7 +151,7 @@ export type DebateSuccess = {
   rounds: number
   participants: {
     provider: Provider
-    role: "debater" | "mediator"
+    role: "debater" | "moderator"
     profile: ProfileId | null
     speaker: string
     model: string
