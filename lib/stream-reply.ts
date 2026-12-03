@@ -5,19 +5,15 @@
 // - DeepSeek (Ollama, la moderadora): el navegador llama DIRECTAMENTE a Ollama. En Vercel la
 //   ruta /api se ejecuta en los servidores de Vercel, donde "localhost" no es tu ordenador; el
 //   navegador sí está en tu ordenador, así que puede llegar a http://localhost:11434.
+//   Su respuesta se envía después a /api/moderation, que la valida en el servidor
+//   (formato y expresión del catálogo) e identifica el modelo.
+import { SYNTHESIS_SCHEMA, buildSynthesisMessages } from "@/lib/debate"
 import {
-  SYNTHESIS_SCHEMA,
-  buildSynthesisMessages,
-  parseSynthesis,
-} from "@/lib/debate"
-import {
-  MEDIATOR,
-  MEDIATOR_NAME,
-  PROVIDER_LABEL,
   type DebateError,
   type DebateState,
   type DebaterId,
   type Moderation,
+  type TurnEvent,
 } from "@/lib/profiles"
 
 export const OLLAMA_URL = (
@@ -121,21 +117,46 @@ async function ollamaSynthesis(
   return data.message?.content ?? ""
 }
 
-/** Conclusión de Iris (DeepSeek): acuerdos, desacuerdos y cuestión abierta. */
+/** El servidor valida la respuesta de DeepSeek (null si no tiene el formato pedido). */
+async function validateModeration(
+  raw: string,
+  signal: AbortSignal
+): Promise<Moderation | null> {
+  let res: Response
+  try {
+    res = await fetch("/api/moderation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ raw }),
+      signal,
+    })
+  } catch (e) {
+    if (signal.aborted) throw e
+    throw new ReplyError({
+      stage: "server",
+      kind: "unavailable",
+      message: "No se pudo conectar con el servidor de la app",
+    })
+  }
+  const data = (await res.json().catch(() => null)) as {
+    ok?: boolean
+    moderation?: Moderation
+  } | null
+  return res.ok && data?.ok && data.moderation ? data.moderation : null
+}
+
+/** Conclusión de Iris (DeepSeek): acuerdos, desacuerdos, cuestión abierta y expresión. */
 export async function requestSynthesis(
   state: DebateState,
   signal: AbortSignal
 ): Promise<Moderation> {
   // Un reintento si el modelo local no respeta el formato.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const parsed = parseSynthesis(await ollamaSynthesis(state, signal))
-    if (parsed) {
-      return {
-        provider: MEDIATOR,
-        speaker: `${MEDIATOR_NAME} · ${PROVIDER_LABEL[MEDIATOR]}`,
-        ...parsed,
-      }
-    }
+    const moderation = await validateModeration(
+      await ollamaSynthesis(state, signal),
+      signal
+    )
+    if (moderation) return moderation
   }
   throw new ReplyError({
     stage: "ollama",
@@ -190,20 +211,38 @@ async function postToServer(
 }
 
 /**
- * Devuelve en streaming el texto del turno siguiente (turns.length) del participante.
+ * Eventos del turno siguiente (turns.length) del participante: trozos de texto
+ * mientras se escribe y, al final, el turno con su expresión ya validada.
  */
 export async function* streamReply(
   provider: DebaterId,
   state: DebateState,
   signal: AbortSignal
-): AsyncGenerator<string> {
+): AsyncGenerator<TurnEvent> {
   const res = await postToServer(provider, state, signal)
   if (!res.body) return
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
+  let buffer = ""
+  const parse = (line: string): TurnEvent | null => {
+    if (!line.trim()) return null
+    try {
+      return JSON.parse(line) as TurnEvent
+    } catch {
+      return null
+    }
+  }
   while (true) {
     const { done, value } = await reader.read()
     if (done) break
-    yield decoder.decode(value, { stream: true })
+    buffer += decoder.decode(value, { stream: true })
+    const lines = buffer.split("\n")
+    buffer = lines.pop() ?? ""
+    for (const line of lines) {
+      const event = parse(line)
+      if (event) yield event
+    }
   }
+  const last = parse(buffer)
+  if (last) yield last
 }

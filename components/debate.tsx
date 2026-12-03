@@ -18,9 +18,22 @@ import {
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react"
 
 import { BotFace, type BotFaceHandle } from "@/components/bot-face"
+import { BotHead } from "@/components/bot-head"
 import { NeuInput } from "@/components/neu-input"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { describeDebater, makeTurn, tidyReply } from "@/lib/debate"
+import {
+  DEMO_MODERATION,
+  DEMO_PROFILES,
+  DEMO_QUESTION,
+  DEMO_TURNS,
+} from "@/lib/demo"
+import {
+  EXPRESSION_IDS,
+  TONE_LABEL,
+  expressionName,
+  toneOf,
+} from "@/lib/expressions"
 import {
   DEBATERS,
   DEBATE_ROUNDS,
@@ -29,6 +42,7 @@ import {
   MAX_QUESTION_CHARS,
   MEDIATOR,
   MEDIATOR_NAME,
+  MODEL_ID,
   PROFILES,
   PROVIDER_LABEL,
   getProfile,
@@ -41,13 +55,6 @@ import {
   type ProfileId,
   type Provider,
 } from "@/lib/profiles"
-import {
-  MOOD_LABEL,
-  readMood,
-  readTone,
-  receivedAction,
-  replyAction,
-} from "@/lib/reactions"
 import {
   ReplyError,
   checkOllama,
@@ -63,13 +70,20 @@ type Phase =
   | { kind: "turn"; index: number; provider: DebaterId; text: string }
   | { kind: "synthesis" }
   | null
-type Filter = "all" | DebaterId
-/** Una intervención en el visor (la que se está escribiendo va marcada como `live`). */
-type Item = { turn: DebateTurn; live?: boolean }
+type Filter = "all" | Provider
+/**
+ * Una intervención en el visor (la que se está escribiendo va marcada como `live`).
+ * La conclusión de la moderadora es el último elemento (`conclusion`).
+ */
+type Item = { turn: DebateTurn; live?: boolean; conclusion?: Moderation }
 
 const MAX_ATTEMPTS = 2
-/** Pausa tras cada turno para que se vean las reacciones de las caras. */
-const REACTION_MS = 1400
+/** Pausa tras cada turno para que se vea la expresión que ha elegido el modelo. */
+const REACTION_MS = 2200
+
+/** Nombre de la personalidad, o "Moderadora" para Iris. */
+const profileName = (turn: DebateTurn) =>
+  turn.profile ? getProfile(turn.profile).name : "Moderadora"
 const ALL: Provider[] = [...DEBATERS, MEDIATOR]
 
 /** Espera `ms`, o falla en cuanto se detiene el debate. */
@@ -87,6 +101,10 @@ function pause(ms: number, signal: AbortSignal) {
 /** Tiempo de lectura de una intervención durante la reproducción automática. */
 const readingMs = (text: string) =>
   Math.min(12_000, Math.max(3_000, 1_500 + text.length * 30))
+
+/** Cuánto rato "dice" el avatar su intervención con el tono de la expresión. */
+const talkingMs = (text: string) =>
+  Math.max(1_800, Math.min(text.length * 45, readingMs(text) - 1_800))
 
 const EXAMPLES = [
   "¿Debería prohibirse el uso de IA en las pruebas prácticas de programación?",
@@ -147,6 +165,10 @@ export function Debate() {
   const [filter, setFilter] = React.useState<Filter>("all")
   const [follow, setFollow] = React.useState(true)
   const [playing, setPlaying] = React.useState(false)
+  /** Modo de prueba: debate de ejemplo con todas las expresiones (sin llamar a los modelos). */
+  const [demo, setDemo] = React.useState(false)
+  /** Cambia con cada debate nuevo, para volver a reproducir aunque se repita el turno. */
+  const [session, setSession] = React.useState(0)
   const [toast, setToast] = React.useState<{ id: number; text: string } | null>(
     null
   )
@@ -172,14 +194,39 @@ export function Debate() {
       live: true,
     })
   }
+  if (moderation) {
+    // La conclusión de Iris es el último turno: se recorre y reproduce su expresión como los demás.
+    const a = moderation.agreements.length
+    const d = moderation.disagreements.length
+    items.push({
+      turn: {
+        index: turns.length,
+        round: turns.at(-1)?.round ?? DEBATE_ROUNDS,
+        role: "moderator",
+        provider: MEDIATOR,
+        profile: null,
+        speaker: MEDIATOR_NAME,
+        text: `Conclusión: ${a} ${a === 1 ? "acuerdo" : "acuerdos"} y ${d} ${d === 1 ? "desacuerdo" : "desacuerdos"}. Cuestión abierta: ${moderation.openQuestion}`,
+        expresion: moderation.expresion,
+      },
+      conclusion: moderation,
+    })
+  }
   const list =
     filter === "all" ? items : items.filter((i) => i.turn.provider === filter)
   const last = list.length - 1
   const pos = list.length ? (follow ? last : Math.min(cursor, last)) : -1
   const current = pos >= 0 ? list[pos] : null
-  // Mientras se genera, el total es el previsto; al terminar, el recibido.
-  const expected = filter === "all" ? DEBATE_TOTAL_TURNS : DEBATE_ROUNDS
+  // Mientras se genera, el total es el previsto (6 intervenciones + conclusión); al terminar, el recibido.
+  const expected =
+    filter === "all"
+      ? DEBATE_TOTAL_TURNS + 1
+      : filter === MEDIATOR
+        ? 1
+        : DEBATE_ROUNDS
   const total = running ? expected : list.length
+  /** De quién es el turno que se ve ahora. */
+  const visibleProvider = current?.turn.provider ?? null
 
   function goTo(next: number) {
     if (next < 0 || next > last) return
@@ -244,59 +291,35 @@ export function Debate() {
 
   React.useEffect(() => () => abortRef.current?.abort(), [])
 
-  // Al llegar la conclusión, se lleva a la vista.
+  // Al llegar la conclusión de un debate real, se lleva a la vista.
   React.useEffect(() => {
-    if (moderation)
+    if (moderation && !demo)
       synthesisRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "nearest",
       })
-  }, [moderation])
+  }, [moderation, demo])
 
-  // ---------------------------------------------------------------- reacciones
+  // ---------------------------------------------------------------- expresiones
 
-  /** A quién va dirigido lo que dice `speaker`. */
-  const listenersOf = (speaker: DebaterId) =>
-    DEBATERS.filter((d) => d !== speaker)
-
-  /** Quien habla reacciona a lo que ha dicho; quien lo recibe, a cómo se lo han dicho. */
-  async function reactToTurn(
-    speaker: DebaterId,
-    reply: string,
-    signal: AbortSignal
-  ) {
-    const { mood, power } = readTone(reply)
-    face(speaker)?.react(replyAction(mood), power)
-    for (const l of listenersOf(speaker))
-      face(l)?.react(receivedAction(mood), power)
-    face(MEDIATOR)?.react(
-      mood === "attack" ? "wary" : mood === "praise" ? "success" : "observe",
-      Math.min(power, 1)
+  // Al mostrar un turno (al llegar, al avanzar, al retroceder, al filtrar o al
+  // reproducir), el avatar de su modelo ejecuta avatar.play(turno.expresion).
+  // Es la misma lógica para el debate real y para el modo de prueba.
+  const shownKey =
+    current && !current.live
+      ? `${session}-${current.turn.provider}-${current.turn.index}`
+      : null
+  const playShown = React.useEffectEvent(() => {
+    if (!current || current.live) return
+    // Tras la expresión, "dice" la intervención con su tono (furia, llanto…).
+    face(current.turn.provider)?.play(
+      current.turn.expresion,
+      talkingMs(current.turn.text)
     )
-    await pause(REACTION_MS, signal)
-  }
-
-  /** Reacciones en directo: el rival reacciona a cada frase con carga mientras el otro habla. */
-  function liveReactor(speaker: DebaterId) {
-    let seen = 0
-    let lastAt = 0
-    return (text: string) => {
-      const parts = text.split(/(?<=[.!?])\s+/)
-      const done = parts.length - 1 // la última frase aún se está escribiendo
-      if (done <= seen) return
-      const sentence = parts.slice(seen, done).join(" ")
-      seen = done
-      const now = Date.now()
-      if (now - lastAt < 2500) return
-      const { mood, power } = readTone(sentence)
-      if (mood === "neutral" || mood === "question") return
-      lastAt = now
-      const soft = Math.min(power, 1) * 0.7
-      for (const l of listenersOf(speaker))
-        face(l)?.react(receivedAction(mood), soft)
-      if (mood === "attack") face(MEDIATOR)?.react("wary", soft, true)
-    }
-  }
+  })
+  React.useEffect(() => {
+    if (shownKey) playShown()
+  }, [shownKey])
 
   // ---------------------------------------------------------------- debate
 
@@ -319,6 +342,7 @@ export function Debate() {
     const state: DebateState = { question: q, profiles, turns: [...resume] }
 
     setInputHint(null)
+    setDemo(false)
     setQuestion(q)
     setInput("")
     setTurns(state.turns)
@@ -327,6 +351,7 @@ export function Debate() {
     setStatus("running")
     if (!resume.length) {
       // Debate nuevo: se reinician el turno, el filtro y la reproducción.
+      setSession((n) => n + 1)
       setCursor(0)
       setFilter("all")
       setFollow(true)
@@ -348,28 +373,39 @@ export function Debate() {
         const provider = speakerAt(index)
         // Si la respuesta llega vacía se reintenta una vez.
         let reply = ""
+        let turn: DebateTurn | null = null
         for (let attempt = 0; attempt < MAX_ATTEMPTS && !reply; attempt++) {
           let raw = ""
           let talking = false
-          const reactLive = liveReactor(provider)
           setPhase({ kind: "turn", index, provider, text: "" })
           face(provider)?.think()
-          for await (const chunk of streamReply(provider, state, signal)) {
-            raw += chunk
-            const shown = visible(raw)
-            if (shown && !talking) {
-              talking = true
-              face(provider)?.speak()
+          for await (const event of streamReply(provider, state, signal)) {
+            if (event.tipo === "delta") {
+              // Texto que va llegando (el campo "texto" del JSON del modelo).
+              raw += event.texto
+              const shown = visible(raw)
+              if (shown && !talking) {
+                talking = true
+                face(provider)?.speak()
+              }
+              if (talking) face(provider)?.voice(event.texto.length)
+              setPhase({ kind: "turn", index, provider, text: shown })
+            } else if (event.tipo === "turno") {
+              // Turno final validado por el servidor: modelo, personalidad, texto y expresión.
+              const t = event.turno
+              if (t.modelo !== MODEL_ID[provider]) {
+                throw new ReplyError({
+                  stage: "server",
+                  kind: "invalid",
+                  message: `El servidor devolvió un turno de ${t.modelo} cuando le tocaba a ${MODEL_ID[provider]}`,
+                })
+              }
+              reply = tidyReply(t.texto, PROVIDER_LABEL[provider])
+              turn = makeTurn(index, profiles, reply, t.expresion)
             }
-            if (talking) {
-              face(provider)?.voice(chunk.length)
-              reactLive(shown)
-            }
-            setPhase({ kind: "turn", index, provider, text: shown })
           }
-          reply = tidyReply(raw, PROVIDER_LABEL[provider])
         }
-        if (!reply) {
+        if (!reply || !turn) {
           throw new ReplyError({
             stage: provider,
             kind: "invalid",
@@ -377,25 +413,18 @@ export function Debate() {
           })
         }
 
-        state.turns.push(makeTurn(index, profiles, reply))
+        state.turns.push(turn)
         setTurns([...state.turns])
         setPhase(null)
-        await reactToTurn(provider, reply, signal)
+        // El turno se muestra y su avatar reproduce la expresión (efecto de arriba).
+        await pause(REACTION_MS, signal)
       }
 
       // Las intervenciones ya se pueden recorrer mientras DeepSeek prepara la conclusión.
       setPhase({ kind: "synthesis" })
       face(MEDIATOR)?.think()
-      const m = await requestSynthesis(state, signal)
-      setModeration(m)
-      const agreed = m.agreements.length
-      const split = m.disagreements.length
-      face(MEDIATOR)?.react(agreed >= split ? "success" : "ponder")
-      for (const d of DEBATERS)
-        face(d)?.react(
-          agreed > split ? "bounce" : agreed ? "affirm" : "shake",
-          agreed > split ? 1.3 : 1
-        )
+      // La conclusión llega como último turno: Iris reproduce la expresión que ha elegido.
+      setModeration(await requestSynthesis(state, signal))
       setStatus("done")
     } catch (e) {
       if (signal.aborted) {
@@ -454,7 +483,7 @@ export function Debate() {
         lines.push(`## Ronda ${round} de ${DEBATE_ROUNDS}`, "")
       }
       lines.push(
-        `**${t.speaker}** (${getProfile(t.profile).name}): ${t.text}`,
+        `**${t.speaker}** (${profileName(t)} · expresión ${t.expresion}): ${t.text}`,
         ""
       )
     }
@@ -462,7 +491,7 @@ export function Debate() {
       const bullets = (xs: string[]) =>
         xs.length ? xs.map((x) => `- ${x}`) : ["- Ninguno"]
       lines.push(
-        `## Conclusión de la moderadora · ${moderation.speaker}`,
+        `## Conclusión de la moderadora · ${moderation.speaker} (expresión ${moderation.expresion})`,
         "",
         "**Acuerdos**",
         ...bullets(moderation.agreements),
@@ -522,6 +551,8 @@ export function Debate() {
     setInput("")
     setInputHint(null)
     setStatus("idle")
+    setDemo(false)
+    setSession((n) => n + 1)
     setCursor(0)
     setFilter("all")
     setFollow(true)
@@ -529,6 +560,34 @@ export function Debate() {
     for (const p of ALL) face(p)?.reset()
     face(MEDIATOR)?.react("bow")
     notify("Mesa reiniciada")
+  }
+
+  /**
+   * Modo de prueba: carga un debate de ejemplo con un turno por cada una de las
+   * expresiones del catálogo y lo reproduce con la misma lógica que un debate real.
+   */
+  function runDemo() {
+    if (running) return
+    const controller = abortRef.current
+    abortRef.current = null
+    controller?.abort()
+    for (const p of ALL) face(p)?.reset()
+    setDemo(true)
+    setSession((n) => n + 1)
+    setProfiles(DEMO_PROFILES)
+    setQuestion(DEMO_QUESTION)
+    setTurns(DEMO_TURNS)
+    setModeration(DEMO_MODERATION)
+    setPhase(null)
+    setError(null)
+    setInput("")
+    setInputHint(null)
+    setStatus("done")
+    setFilter("all")
+    setCursor(0)
+    setFollow(false)
+    setPlaying(true)
+    notify(`Modo de prueba: ${EXPRESSION_IDS.length} expresiones`)
   }
 
   // ---------------------------------------------------------------- vista
@@ -542,390 +601,453 @@ export function Debate() {
           ? `${describeDebater(phase.provider, profiles)} está argumentando · turno ${phase.index + 1} de ${DEBATE_TOTAL_TURNS}`
           : "Preparando el siguiente turno…"
     : null
-  const speaking = phase?.kind === "turn" ? phase.provider : null
+  const speaking: Provider | null =
+    phase?.kind === "turn"
+      ? phase.provider
+      : phase?.kind === "synthesis"
+        ? MEDIATOR
+        : null
+  /** Avatar destacado: quien habla ahora o, si no, el dueño del turno visible. */
+  const onStage = speaking ?? visibleProvider
 
   return (
-    <>
-      {/* ---------- Cabecera ---------- */}
-      <header className="relative shrink-0 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="neon-text truncate font-display text-sm font-bold tracking-[0.18em] uppercase sm:text-lg">
-              Mesa de debate <span className="text-neon">IA</span>
-            </h1>
-            <p className="truncate text-[11px] text-muted-foreground sm:text-xs">
-              OpenAI y Mistral debaten · {MEDIATOR_NAME} (DeepSeek) modera
-            </p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <span
-              className={cn(
-                "hidden items-center gap-1.5 rounded-full px-3 py-1 font-display text-[9px] tracking-widest uppercase shadow-neu-inset sm:flex",
-                running ? "text-neon" : "text-muted-foreground"
-              )}
-            >
-              <span
-                aria-hidden
-                className={cn(
-                  "size-1.5 rounded-full",
-                  running ? "animate-pulse bg-neon" : "bg-muted-foreground/60"
-                )}
-              />
-              {running
-                ? "En directo"
-                : status === "done"
-                  ? "Completado"
-                  : "En espera"}
-            </span>
-            <ThemeToggle />
+    // Dos tarjetas: participantes (avatares y personalidades) y chat (pregunta,
+    // intervenciones y conclusión). En escritorio van lado a lado y cada una se
+    // desplaza por su cuenta; en pantallas estrechas, una debajo de otra.
+    <div className="relative z-10 mx-auto grid w-full max-w-6xl gap-3 sm:gap-4 lg:h-full lg:grid-cols-[minmax(340px,400px)_minmax(0,1fr)]">
+      {/* ================= Columna izquierda: escenario y personalidades ================= */}
+      <div className="flex flex-col gap-3 sm:gap-4 lg:min-h-0 lg:overflow-y-auto">
+        {/* ---------- Tarjeta 1 · Escenario del debate ---------- */}
+        <div className="hud-panel bg-neu/90 relative flex shrink-0 flex-col rounded-3xl shadow-neu backdrop-blur-md">
+          {/* ---------- Cabecera ---------- */}
+          <header className="relative shrink-0 px-4 pt-4 pb-3 sm:px-6 sm:pt-5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h1 className="neon-text font-display text-sm font-bold tracking-[0.18em] uppercase sm:text-lg">
+                  Mesa de debate <span className="text-neon">IA</span>
+                </h1>
+                <p className="text-[11px] text-muted-foreground sm:text-xs">
+                  OpenAI y Mistral debaten · {MEDIATOR_NAME} (DeepSeek) modera
+                </p>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span
+                  className={cn(
+                    "hidden items-center gap-1.5 rounded-full px-3 py-1 font-display text-[9px] tracking-widest uppercase shadow-neu-inset sm:flex",
+                    running ? "text-neon" : "text-muted-foreground"
+                  )}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "size-1.5 rounded-full",
+                      running
+                        ? "animate-pulse bg-neon"
+                        : "bg-muted-foreground/60"
+                    )}
+                  />
+                  {running
+                    ? "En directo"
+                    : status === "done"
+                      ? "Completado"
+                      : "En espera"}
+                </span>
+                <ThemeToggle />
+              </div>
+            </div>
+            <div aria-hidden className="hud-scan mt-3 h-px w-full opacity-70" />
+          </header>
+          <div className="px-3 pb-3 sm:px-4 sm:pb-4">
+            <StageSet
+              onStage={onStage}
+              speaking={speaking}
+              profiles={profiles}
+              faces={{
+                openai: openaiFace,
+                mistral: mistralFace,
+                ollama: irisFace,
+              }}
+            />
           </div>
         </div>
-        <div aria-hidden className="hud-scan mt-3 h-px w-full opacity-70" />
-      </header>
 
-      {/* ---------- Zona desplazable ---------- */}
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4 sm:px-6">
-        {/* ---------- Configuración: participantes y personalidades ---------- */}
+        {/* ---------- Tarjeta 2 · Personalidades ---------- */}
         <section
-          aria-labelledby="config-title"
-          className="hud-panel rounded-3xl bg-neu p-3 shadow-neu-sm sm:p-4"
+          aria-labelledby="profiles-title"
+          className="hud-panel bg-neu/90 relative flex shrink-0 flex-col gap-2 rounded-3xl p-3 shadow-neu backdrop-blur-md sm:p-4"
         >
-          <h2
-            id="config-title"
-            className="mb-2 font-display text-[9px] font-bold tracking-[0.25em] text-muted-foreground uppercase"
-          >
-            Configuración · participantes
-          </h2>
-          {/* En pantallas estrechas la moderadora va arriba y los participantes debajo, a media anchura */}
-          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-4">
-            <DebaterSeat
-              provider="openai"
-              profile={profiles.openai}
-              disabled={running}
-              speaking={speaking === "openai"}
-              faceRef={openaiFace}
-              onChange={(id) => setProfiles({ ...profiles, openai: id })}
-            />
-            <div className="order-first col-span-2 mt-5 flex flex-col items-center pb-1 sm:order-none sm:col-span-1 sm:mt-0">
-              <BotFace
-                ref={irisFace}
-                provider="ollama"
-                size={62}
-                active={phase?.kind === "synthesis"}
-              />
-              <span
-                className={cn(
-                  "mt-1 rounded-full border border-deepseek/60 bg-neu px-2.5 py-1 text-center text-[11px] leading-tight transition-shadow",
-                  phase?.kind === "synthesis"
-                    ? "shadow-neu-inset"
-                    : "shadow-neu-sm"
-                )}
-              >
-                <span className="block font-display text-[10px] font-bold tracking-widest text-deepseek uppercase">
-                  {MEDIATOR_NAME}
-                </span>
-                <span className="block text-[9px] text-muted-foreground">
-                  Moderadora · DeepSeek
-                </span>
-              </span>
-            </div>
-            <DebaterSeat
-              provider="mistral"
-              profile={profiles.mistral}
-              disabled={running}
-              speaking={speaking === "mistral"}
-              faceRef={mistralFace}
-              onChange={(id) => setProfiles({ ...profiles, mistral: id })}
-              alignRight
-            />
-          </div>
-        </section>
-
-        {/* ---------- Intervenciones ---------- */}
-        <section
-          aria-labelledby="turns-title"
-          className="flex flex-col gap-3 rounded-3xl bg-neu p-3 shadow-neu-inset sm:p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
             <h2
-              id="turns-title"
+              id="profiles-title"
               className="font-display text-[9px] font-bold tracking-[0.25em] text-muted-foreground uppercase"
             >
-              Intervenciones
+              Personalidades
             </h2>
-            <div className="flex flex-wrap items-center gap-2">
-              <FilterBar
-                value={filter}
-                onChange={changeFilter}
-                disabled={!items.length}
-              />
-              <div className="flex gap-1.5">
-                <IconButton
-                  icon={Copy01Icon}
-                  label="Copiar la transcripción"
-                  disabled={!turns.length}
-                  onClick={() => copy(transcript(), "Transcripción copiada")}
-                  small
-                />
-                <IconButton
-                  icon={Download04Icon}
-                  label="Descargar la transcripción (.md)"
-                  disabled={!turns.length}
-                  onClick={download}
-                  small
-                />
-                <IconButton
-                  icon={Share08Icon}
-                  label="Compartir el debate"
-                  disabled={!turns.length}
-                  onClick={share}
-                  small
-                />
+            <p className="text-[11px] text-muted-foreground">
+              Elige cómo argumenta cada participante antes de empezar.
+            </p>
+          </div>
+          <ProfileRow
+            provider="openai"
+            profile={profiles.openai}
+            disabled={running}
+            onStage={onStage === "openai"}
+            onChange={(id) => setProfiles({ ...profiles, openai: id })}
+          />
+          <ProfileRow
+            provider="mistral"
+            profile={profiles.mistral}
+            disabled={running}
+            onStage={onStage === "mistral"}
+            onChange={(id) => setProfiles({ ...profiles, mistral: id })}
+          />
+          <div
+            className="seat-card px-2.5 py-2"
+            data-provider="ollama"
+            data-on={onStage === MEDIATOR || undefined}
+          >
+            <div className="flex items-center gap-3">
+              <BotHead provider="ollama" size={48} />
+              <div className="min-w-0 flex-1">
+                <span className="block font-display text-[10px] font-bold tracking-[0.2em] text-deepseek uppercase">
+                  {MEDIATOR_NAME} · DeepSeek
+                </span>
+                <span className="block text-sm font-semibold">Moderadora</span>
+                <span className="block text-[11px] leading-snug text-muted-foreground">
+                  Neutral: no tiene personalidad elegible. Al final presenta
+                  acuerdos, desacuerdos y una cuestión abierta.
+                </span>
               </div>
             </div>
           </div>
-
-          {question && (
-            <p className="rounded-2xl border border-neon/20 bg-neu px-4 py-2 text-center text-sm shadow-neu-sm">
-              <span className="block font-display text-[9px] font-bold tracking-[0.25em] text-neon uppercase">
-                Pregunta
-              </span>
-              {question}
-            </p>
-          )}
-
-          {statusText && (
-            <p
-              role="status"
-              aria-live="polite"
-              className="flex items-center justify-center gap-2 text-xs text-muted-foreground"
-            >
-              <Spinner />
-              {statusText}
-            </p>
-          )}
-
-          {current ? (
-            <TurnCard
-              key={`${current.turn.index}-${filter}`}
-              item={current}
-              onCopy={() =>
-                copy(
-                  `${current.turn.speaker} (${getProfile(current.turn.profile).name}): ${current.turn.text}`,
-                  "Intervención copiada"
-                )
-              }
-            />
-          ) : (
-            <p className="py-6 text-center text-sm text-muted-foreground">
-              {status === "idle"
-                ? "Elige la personalidad de cada participante, escribe una pregunta abajo y envíala."
-                : items.length
-                  ? "Este participante todavía no ha intervenido."
-                  : running
-                    ? "Esperando la primera intervención…"
-                    : "No hay intervenciones."}
-            </p>
-          )}
-
-          {/* Navegación turno a turno */}
-          <nav
-            aria-label="Navegación por turnos"
-            className="flex flex-wrap items-center justify-center gap-2"
-          >
-            <NavButton
-              onClick={prev}
-              disabled={pos <= 0}
-              icon={ArrowLeft01Icon}
-              label="Anterior"
-            />
-            <span
-              aria-live="polite"
-              className="min-w-[8.5rem] text-center font-display text-xs font-bold tracking-wider tabular-nums"
-            >
-              {pos >= 0
-                ? `Turno ${pos + 1} de ${total}`
-                : `Turno 0 de ${total}`}
-            </span>
-            <NavButton
-              onClick={next}
-              disabled={pos < 0 || pos >= last}
-              icon={ArrowRight01Icon}
-              label="Siguiente"
-              iconAfter
-            />
-            <NavButton
-              onClick={togglePlay}
-              disabled={list.length < 2}
-              icon={isPlaying ? PauseIcon : PlayIcon}
-              label={isPlaying ? "Pausar" : "Reproducir"}
-              pressed={isPlaying}
-            />
-          </nav>
-
-          {list.length > 0 && (
-            <ol
-              aria-label="Ir a un turno"
-              className="flex flex-wrap justify-center gap-1.5"
-            >
-              {list.map((item, i) => (
-                <li key={item.turn.index}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPlaying(false)
-                      goTo(i)
-                    }}
-                    aria-label={`Turno ${i + 1}: ${item.turn.speaker} (${getProfile(item.turn.profile).name})${item.live ? ", escribiendo" : ""}`}
-                    aria-current={i === pos ? "step" : undefined}
-                    className={cn(
-                      "grid size-8 place-items-center rounded-full border-b-2 bg-neu font-display text-[10px] font-bold tabular-nums transition-shadow",
-                      TONE[item.turn.provider].border,
-                      i === pos
-                        ? cn("shadow-neu-inset", TONE[item.turn.provider].text)
-                        : "text-muted-foreground shadow-neu-sm",
-                      item.live && "animate-pulse"
-                    )}
-                  >
-                    {i + 1}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-          <p className="text-center text-[10px] text-muted-foreground">
-            Atajos: ← → para cambiar de turno · Esc para detener
-          </p>
         </section>
-
-        {/* ---------- Cierre: conclusión, error o debate detenido ---------- */}
-        {phase?.kind === "synthesis" && (
-          <section
-            aria-live="polite"
-            className="rounded-3xl border-2 border-dashed border-deepseek/50 bg-neu p-4 text-center text-sm text-muted-foreground"
-          >
-            <Spinner /> {MEDIATOR_NAME} está leyendo el debate para presentar la
-            conclusión. Mientras tanto puedes recorrer las intervenciones.
-          </section>
-        )}
-        {moderation && <Synthesis ref={synthesisRef} moderation={moderation} />}
-        {status === "stopped" && (
-          <p className="text-center text-xs text-muted-foreground">
-            Debate detenido.{" "}
-            <button
-              type="button"
-              onClick={() => runDebate(question, turns)}
-              className="font-semibold text-foreground underline underline-offset-2"
-            >
-              Continuar
-            </button>
-          </p>
-        )}
-        {status === "error" && error && (
-          <ErrorNote
-            error={error}
-            onRetry={() => runDebate(question, turns)}
-            resumable={turns.length > 0}
-          />
-        )}
       </div>
 
-      {/* ---------- Barra de chat: pregunta y acciones del debate ---------- */}
-      <div className="bg-neu/95 relative shrink-0 border-t border-neon/15 px-3 pt-3 pb-3 sm:px-6 sm:pb-5">
-        {status === "idle" && (
-          <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
-            {EXAMPLES.map((q) => (
-              <button
-                key={q}
-                type="button"
-                onClick={() => setInput(q)}
-                className="shrink-0 rounded-full border border-neon/15 bg-neu px-3 py-1.5 text-left text-xs text-muted-foreground shadow-neu-sm transition hover:text-foreground active:shadow-neu-inset"
-              >
-                {q}
-              </button>
-            ))}
-          </div>
-        )}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            runDebate(input)
-          }}
-          className="flex items-center gap-2"
-          noValidate
-        >
-          <IconButton
-            icon={RefreshIcon}
-            label="Nuevo debate (reiniciar la mesa)"
-            disabled={status === "idle" && !input}
-            onClick={restart}
-          />
-          <IconButton
-            icon={RepeatIcon}
-            label="Repetir el debate con la misma pregunta"
-            disabled={running || !question}
-            onClick={() => runDebate(question)}
-          />
-          <label htmlFor="question" className="sr-only">
-            Pregunta del debate
-          </label>
-          <NeuInput
-            id="question"
-            value={input}
-            onChange={(e) => {
-              const value = e.target.value
-              // Las caras "escuchan" mientras el público escribe el tema.
-              if (!!value.trim() !== !!input.trim())
-                for (const p of ALL) face(p)?.typing(!!value.trim())
-              setInput(value)
-              if (value.trim()) setInputHint(null)
-            }}
-            onKeyDown={(e) => {
-              // Con el envío desactivado, Enter no dispara el formulario: se explica por qué.
-              if (e.key === "Enter" && !input.trim())
-                setInputHint("Escribe una pregunta antes de empezar el debate.")
-            }}
-            maxLength={MAX_QUESTION_CHARS}
-            placeholder={
-              running ? "Debate en curso…" : "Escribe la pregunta del debate…"
-            }
-            aria-describedby={inputHint ? "question-hint" : undefined}
-            aria-invalid={!!inputHint}
-            disabled={running}
-            autoFocus
-            className="min-w-0 flex-1 border border-neon/15"
-          />
-          {running ? (
-            <button
-              type="button"
-              onClick={() => abortRef.current?.abort()}
-              aria-label="Detener el debate"
-              title="Detener el debate (Esc)"
-              className="grid size-12 shrink-0 place-items-center rounded-full bg-neu text-destructive shadow-neu-sm transition-shadow active:shadow-neu-inset"
-            >
-              <HugeiconsIcon icon={StopIcon} size={20} />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!input.trim()}
-              aria-label="Enviar la pregunta y empezar el debate"
-              title="Enviar y debatir (Enter)"
-              className="send-btn grid size-12 shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed"
-            >
-              <HugeiconsIcon icon={SentIcon} size={20} />
-            </button>
-          )}
-        </form>
-        {inputHint && (
-          <p
-            id="question-hint"
-            role="alert"
-            className="mt-2 text-xs font-medium text-destructive"
+      {/* ================= Tarjeta 2 · Chat ================= */}
+      <div className="hud-panel bg-neu/90 relative flex h-[calc(100dvh-1rem)] flex-col overflow-hidden rounded-3xl shadow-neu backdrop-blur-md sm:h-[calc(100dvh-2rem)] lg:h-full">
+        {/* ---------- Zona desplazable del chat ---------- */}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-3 pb-4 sm:px-6 sm:pt-5">
+          {/* ---------- Intervenciones ---------- */}
+          <section
+            aria-labelledby="turns-title"
+            className="flex flex-col gap-3 rounded-3xl bg-neu p-3 shadow-neu-inset sm:p-4"
           >
-            {inputHint}
-          </p>
-        )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="turns-title"
+                className="font-display text-[9px] font-bold tracking-[0.25em] text-muted-foreground uppercase"
+              >
+                Intervenciones
+              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={runDemo}
+                  disabled={running}
+                  title={`Debate de ejemplo con un turno por cada una de las ${EXPRESSION_IDS.length} expresiones (no llama a los modelos)`}
+                  className="flex h-8 items-center gap-1.5 rounded-full border border-neon/20 bg-neu px-3 text-xs font-semibold shadow-neu-sm transition-shadow hover:text-neon active:shadow-neu-inset disabled:cursor-not-allowed disabled:text-muted-foreground/50 disabled:shadow-none"
+                >
+                  <HugeiconsIcon icon={PlayIcon} size={14} />
+                  Modo prueba · {EXPRESSION_IDS.length} expresiones
+                </button>
+                <FilterBar
+                  value={filter}
+                  onChange={changeFilter}
+                  disabled={!items.length}
+                />
+                <div className="flex gap-1.5">
+                  <IconButton
+                    icon={Copy01Icon}
+                    label="Copiar la transcripción"
+                    disabled={!turns.length}
+                    onClick={() => copy(transcript(), "Transcripción copiada")}
+                    small
+                  />
+                  <IconButton
+                    icon={Download04Icon}
+                    label="Descargar la transcripción (.md)"
+                    disabled={!turns.length}
+                    onClick={download}
+                    small
+                  />
+                  <IconButton
+                    icon={Share08Icon}
+                    label="Compartir el debate"
+                    disabled={!turns.length}
+                    onClick={share}
+                    small
+                  />
+                </div>
+              </div>
+            </div>
+
+            {question && (
+              <p className="rounded-2xl border border-neon/20 bg-neu px-4 py-2 text-center text-sm shadow-neu-sm">
+                <span className="block font-display text-[9px] font-bold tracking-[0.25em] text-neon uppercase">
+                  {demo ? "Pregunta · modo de prueba" : "Pregunta"}
+                </span>
+                {question}
+                {demo && (
+                  <span className="mt-1 block text-xs text-muted-foreground">
+                    Debate de ejemplo con las {EXPRESSION_IDS.length}{" "}
+                    expresiones (incluidas furia, gritos, tristeza y llanto),
+                    sin llamar a los modelos. Se recorre igual que un debate
+                    real.
+                  </span>
+                )}
+              </p>
+            )}
+
+            {statusText && (
+              <p
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-center gap-2 text-xs text-muted-foreground"
+              >
+                <Spinner />
+                {statusText}
+              </p>
+            )}
+
+            {current ? (
+              <TurnCard
+                key={`${session}-${current.turn.provider}-${current.turn.index}-${filter}`}
+                item={current}
+                onCopy={() =>
+                  copy(
+                    `${current.turn.speaker} (${profileName(current.turn)}): ${current.turn.text}`,
+                    "Intervención copiada"
+                  )
+                }
+                onShowConclusion={() => {
+                  synthesisRef.current?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start",
+                  })
+                  synthesisRef.current?.focus({ preventScroll: true })
+                }}
+              />
+            ) : (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                {status === "idle"
+                  ? "Elige la personalidad de cada participante, escribe una pregunta abajo y envíala."
+                  : items.length
+                    ? "Este participante todavía no ha intervenido."
+                    : running
+                      ? "Esperando la primera intervención…"
+                      : "No hay intervenciones."}
+              </p>
+            )}
+
+            {/* Navegación turno a turno */}
+            <nav
+              aria-label="Navegación por turnos"
+              className="flex flex-wrap items-center justify-center gap-2"
+            >
+              <NavButton
+                onClick={prev}
+                disabled={pos <= 0}
+                icon={ArrowLeft01Icon}
+                label="Anterior"
+              />
+              <span
+                aria-live="polite"
+                className="min-w-[8.5rem] text-center font-display text-xs font-bold tracking-wider tabular-nums"
+              >
+                {pos >= 0
+                  ? `Turno ${pos + 1} de ${total}`
+                  : `Turno 0 de ${total}`}
+              </span>
+              <NavButton
+                onClick={next}
+                disabled={pos < 0 || pos >= last}
+                icon={ArrowRight01Icon}
+                label="Siguiente"
+                iconAfter
+              />
+              <NavButton
+                onClick={togglePlay}
+                disabled={list.length < 2}
+                icon={isPlaying ? PauseIcon : PlayIcon}
+                label={isPlaying ? "Pausar" : "Reproducir"}
+                pressed={isPlaying}
+              />
+            </nav>
+
+            {list.length > 0 && (
+              <ol
+                aria-label="Ir a un turno"
+                className="flex flex-wrap justify-center gap-1.5"
+              >
+                {list.map((item, i) => (
+                  <li key={item.turn.index}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPlaying(false)
+                        goTo(i)
+                      }}
+                      aria-label={`Turno ${i + 1}: ${item.turn.speaker} (${profileName(item.turn)})${item.conclusion ? ", conclusión" : ""}${item.live ? ", escribiendo" : ""}`}
+                      aria-current={i === pos ? "step" : undefined}
+                      data-tone={
+                        item.live ? undefined : toneOf(item.turn.expresion)
+                      }
+                      className={cn(
+                        "step-dot grid size-8 place-items-center rounded-full border-b-2 bg-neu font-display text-[10px] font-bold tabular-nums transition-shadow",
+                        TONE[item.turn.provider].border,
+                        i === pos
+                          ? cn(
+                              "shadow-neu-inset",
+                              TONE[item.turn.provider].text
+                            )
+                          : "text-muted-foreground shadow-neu-sm",
+                        item.live && "animate-pulse"
+                      )}
+                    >
+                      {i + 1}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+            <p className="text-center text-[10px] text-muted-foreground">
+              Atajos: ← → para cambiar de turno · Esc para detener
+            </p>
+          </section>
+
+          {/* ---------- Cierre: conclusión, error o debate detenido ---------- */}
+          {phase?.kind === "synthesis" && (
+            <section
+              aria-live="polite"
+              className="rounded-3xl border-2 border-dashed border-deepseek/50 bg-neu p-4 text-center text-sm text-muted-foreground"
+            >
+              <Spinner /> {MEDIATOR_NAME} está leyendo el debate para presentar
+              la conclusión. Mientras tanto puedes recorrer las intervenciones.
+            </section>
+          )}
+          {moderation && (
+            <Synthesis ref={synthesisRef} moderation={moderation} />
+          )}
+          {status === "stopped" && (
+            <p className="text-center text-xs text-muted-foreground">
+              Debate detenido.{" "}
+              <button
+                type="button"
+                onClick={() => runDebate(question, turns)}
+                className="font-semibold text-foreground underline underline-offset-2"
+              >
+                Continuar
+              </button>
+            </p>
+          )}
+          {status === "error" && error && (
+            <ErrorNote
+              error={error}
+              onRetry={() => runDebate(question, turns)}
+              resumable={turns.length > 0}
+            />
+          )}
+        </div>
+
+        {/* ---------- Barra de chat: pregunta y acciones del debate ---------- */}
+        <div className="bg-neu/95 relative shrink-0 border-t border-neon/15 px-3 pt-3 pb-3 sm:px-6 sm:pb-5">
+          {status === "idle" && (
+            <div className="mb-2 flex gap-2 overflow-x-auto pb-1">
+              {EXAMPLES.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  onClick={() => setInput(q)}
+                  className="shrink-0 rounded-full border border-neon/15 bg-neu px-3 py-1.5 text-left text-xs text-muted-foreground shadow-neu-sm transition hover:text-foreground active:shadow-neu-inset"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              runDebate(input)
+            }}
+            className="flex items-center gap-2"
+            noValidate
+          >
+            <IconButton
+              icon={RefreshIcon}
+              label="Nuevo debate (reiniciar la mesa)"
+              disabled={status === "idle" && !input}
+              onClick={restart}
+            />
+            <IconButton
+              icon={RepeatIcon}
+              label="Repetir el debate con la misma pregunta"
+              disabled={running || !question}
+              onClick={() => runDebate(question)}
+            />
+            <label htmlFor="question" className="sr-only">
+              Pregunta del debate
+            </label>
+            <NeuInput
+              id="question"
+              value={input}
+              onChange={(e) => {
+                const value = e.target.value
+                // Las caras "escuchan" mientras el público escribe el tema.
+                if (!!value.trim() !== !!input.trim())
+                  for (const p of ALL) face(p)?.typing(!!value.trim())
+                setInput(value)
+                if (value.trim()) setInputHint(null)
+              }}
+              onKeyDown={(e) => {
+                // Con el envío desactivado, Enter no dispara el formulario: se explica por qué.
+                if (e.key === "Enter" && !input.trim())
+                  setInputHint(
+                    "Escribe una pregunta antes de empezar el debate."
+                  )
+              }}
+              maxLength={MAX_QUESTION_CHARS}
+              placeholder={
+                running ? "Debate en curso…" : "Escribe la pregunta del debate…"
+              }
+              aria-describedby={inputHint ? "question-hint" : undefined}
+              aria-invalid={!!inputHint}
+              disabled={running}
+              autoFocus
+              className="min-w-0 flex-1 border border-neon/15"
+            />
+            {running ? (
+              <button
+                type="button"
+                onClick={() => abortRef.current?.abort()}
+                aria-label="Detener el debate"
+                title="Detener el debate (Esc)"
+                className="grid size-12 shrink-0 place-items-center rounded-full bg-neu text-destructive shadow-neu-sm transition-shadow active:shadow-neu-inset"
+              >
+                <HugeiconsIcon icon={StopIcon} size={20} />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="Enviar la pregunta y empezar el debate"
+                title="Enviar y debatir (Enter)"
+                className="send-btn grid size-12 shrink-0 place-items-center rounded-full transition disabled:cursor-not-allowed"
+              >
+                <HugeiconsIcon icon={SentIcon} size={20} />
+              </button>
+            )}
+          </form>
+          {inputHint && (
+            <p
+              id="question-hint"
+              role="alert"
+              className="mt-2 text-xs font-medium text-destructive"
+            >
+              {inputHint}
+            </p>
+          )}
+        </div>
       </div>
 
       {toast && (
@@ -938,7 +1060,7 @@ export function Debate() {
           {toast.text}
         </div>
       )}
-    </>
+    </div>
   )
 }
 
@@ -1025,6 +1147,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "all", label: "Todos" },
   { id: "openai", label: "OpenAI" },
   { id: "mistral", label: "Mistral" },
+  { id: "ollama", label: "Iris" },
 ]
 
 function FilterBar({
@@ -1067,90 +1190,229 @@ function FilterBar({
   )
 }
 
-function DebaterSeat({
+/**
+ * Etiqueta de texto del turno activo. No depende de ninguna animación, así que
+ * con movimiento reducido sigue indicando quién habla.
+ */
+function TurnBadge({
+  show,
+  speaking,
+  provider,
+}: {
+  show: boolean
+  speaking: boolean
+  provider: Provider
+}) {
+  if (!show) return null
+  return (
+    <span
+      className={cn(
+        "mx-auto mb-0.5 flex w-fit items-center gap-1 rounded-full px-2 py-px text-[9px] font-bold tracking-widest text-background uppercase",
+        TONE[provider].bg
+      )}
+    >
+      <span aria-hidden>●</span>
+      {speaking ? "Hablando" : "En turno"}
+    </span>
+  )
+}
+
+/** Selector de personalidad de un participante, con su cabeza al lado para reconocerlo. */
+function ProfileRow({
   provider,
   profile,
   disabled,
-  speaking,
-  faceRef,
+  onStage,
   onChange,
-  alignRight = false,
 }: {
   provider: DebaterId
   profile: ProfileId
   disabled: boolean
-  speaking: boolean
-  faceRef: React.Ref<BotFaceHandle>
+  /** El turno visible (o el que se está generando) es suyo. */
+  onStage: boolean
   onChange: (id: ProfileId) => void
-  alignRight?: boolean
 }) {
   const id = `profile-${provider}`
   return (
-    <div className="flex min-w-0 flex-col items-center">
-      <BotFace
-        ref={faceRef}
-        provider={provider}
-        size={80}
-        active={speaking}
-        facing={alignRight ? -1 : 1}
-      />
-      <div
-        className={cn(
-          "mt-1 w-full min-w-0 rounded-2xl border-b-4 bg-neu px-2 py-1.5 text-center transition-shadow sm:px-3",
-          TONE[provider].border,
-          speaking ? "shadow-neu-inset" : "shadow-neu-sm"
-        )}
-      >
-        <label
-          htmlFor={id}
-          className={cn(
-            "block font-display text-[10px] font-bold tracking-[0.2em] uppercase",
-            TONE[provider].text
-          )}
-        >
-          {PROVIDER_LABEL[provider]}
-          <span className="sr-only"> · personalidad</span>
-        </label>
-        <select
-          id={id}
-          value={profile}
-          disabled={disabled}
-          onChange={(e) => onChange(e.target.value as ProfileId)}
-          aria-describedby={`${id}-desc`}
-          className="w-full cursor-pointer truncate rounded-lg bg-neu text-center text-sm font-semibold disabled:cursor-not-allowed disabled:text-muted-foreground"
-        >
-          {PROFILES.map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
-        <span
-          id={`${id}-desc`}
-          aria-live="polite"
-          className="mt-0.5 block text-[11px] leading-snug text-muted-foreground"
-        >
-          {getProfile(profile).description}
-        </span>
+    <div
+      className="seat-card px-2.5 py-2"
+      data-provider={provider}
+      data-on={onStage || undefined}
+    >
+      <div className="flex items-center gap-3">
+        <BotHead provider={provider} size={48} />
+        <div className="min-w-0 flex-1">
+          <label
+            htmlFor={id}
+            className={cn(
+              "block font-display text-[10px] font-bold tracking-[0.2em] uppercase",
+              TONE[provider].text
+            )}
+          >
+            {PROVIDER_LABEL[provider]}
+            <span className="sr-only"> · personalidad</span>
+          </label>
+          <select
+            id={id}
+            value={profile}
+            disabled={disabled}
+            onChange={(e) => onChange(e.target.value as ProfileId)}
+            aria-describedby={`${id}-desc`}
+            className="seat-select mt-0.5 w-full cursor-pointer truncate rounded-full px-3 py-1 text-sm font-semibold disabled:cursor-not-allowed disabled:text-muted-foreground"
+          >
+            {PROFILES.map((x) => (
+              <option key={x.id} value={x.id}>
+                {x.name}
+              </option>
+            ))}
+          </select>
+          <span
+            id={`${id}-desc`}
+            aria-live="polite"
+            className="mt-0.5 block text-[11px] leading-snug text-muted-foreground"
+          >
+            {getProfile(profile).description}
+          </span>
+        </div>
       </div>
     </div>
   )
 }
 
-function TurnCard({ item, onCopy }: { item: Item; onCopy: () => void }) {
-  const { turn, live } = item
-  const right = turn.provider === "mistral"
+/**
+ * Plató del debate: focos, pantallas de fondo, tres tarimas con el nombre de
+ * cada IA y una pantalla curva delante. Los personajes 3D están de pie sobre
+ * su tarima (nada les tapa el cuerpo); el foco de quien habla se enciende.
+ */
+function StageSet({
+  onStage,
+  speaking,
+  profiles,
+  faces,
+}: {
+  onStage: Provider | null
+  speaking: Provider | null
+  profiles: Record<DebaterId, ProfileId>
+  faces: Record<Provider, React.Ref<BotFaceHandle>>
+}) {
+  const seats: {
+    provider: Provider
+    name: string
+    role: string
+    size: number
+    facing: 1 | -1
+  }[] = [
+    {
+      provider: "openai",
+      name: PROVIDER_LABEL.openai,
+      role: getProfile(profiles.openai).name,
+      size: 72,
+      facing: 1,
+    },
+    {
+      provider: MEDIATOR,
+      name: `${MEDIATOR_NAME} · DeepSeek`,
+      role: "Moderadora",
+      size: 64,
+      facing: 1,
+    },
+    {
+      provider: "mistral",
+      name: PROVIDER_LABEL.mistral,
+      role: getProfile(profiles.mistral).name,
+      size: 72,
+      facing: -1,
+    },
+  ]
+  return (
+    <section aria-labelledby="set-title" className="debate-set">
+      <h2 id="set-title" className="stage-title">
+        <span aria-hidden className="stage-rec" />
+        Escenario del debate
+      </h2>
+      <div aria-hidden className="set-truss">
+        {Array.from({ length: 7 }, (_, i) => (
+          <i key={i} />
+        ))}
+      </div>
+      <div aria-hidden className="set-screens">
+        <span />
+        <span />
+        <span />
+      </div>
+      <div className="set-row">
+        {seats.map((seat) => (
+          <div
+            key={seat.provider}
+            className="set-pos"
+            data-provider={seat.provider}
+            data-center={seat.provider === MEDIATOR || undefined}
+            data-on={onStage === seat.provider || undefined}
+          >
+            <span aria-hidden className="set-spot" />
+            {/* De pie sobre su tarima: los pies quedan justo en la superficie */}
+            <div className="set-avatar">
+              <BotFace
+                ref={faces[seat.provider]}
+                provider={seat.provider}
+                size={seat.size}
+                active={onStage === seat.provider}
+                facing={seat.facing}
+              />
+            </div>
+            <div className="set-podium">
+              <span className="set-plate">
+                <span className="set-plate-name">{seat.name}</span>
+                <span className="set-plate-role">{seat.role}</span>
+              </span>
+            </div>
+            <div className="set-badge">
+              <TurnBadge
+                show={onStage === seat.provider}
+                speaking={speaking === seat.provider}
+                provider={seat.provider}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden className="set-led">
+        <span>
+          Mesa de debate IA · OpenAI · Mistral · Iris modera · Mesa de debate IA
+          · OpenAI · Mistral · Iris modera ·
+        </span>
+      </div>
+    </section>
+  )
+}
+
+function TurnCard({
+  item,
+  onCopy,
+  onShowConclusion,
+}: {
+  item: Item
+  onCopy: () => void
+  onShowConclusion: () => void
+}) {
+  const { turn, live, conclusion } = item
+  const moderator = turn.provider === MEDIATOR
+  const tone = live ? "calm" : toneOf(turn.expresion)
+  const toneInfo = TONE_LABEL[tone]
   return (
     <article
-      aria-label={`Turno de ${turn.speaker}`}
-      className={cn(
-        "group relative rounded-2xl bg-neu px-4 py-3 text-sm leading-relaxed shadow-neu-sm sm:px-5",
-        !live && "animate-rise",
-        right ? "border-r-4 sm:ml-8" : "border-l-4 sm:mr-8",
-        TONE[turn.provider].border
-      )}
+      aria-label={`Turno de ${turn.speaker}${moderator ? " (moderadora)" : ""}${tone !== "calm" ? `, tono ${toneInfo.name.toLowerCase()}` : ""}`}
+      className={cn("bubble", !live && "animate-rise")}
+      data-provider={turn.provider}
+      data-tone={tone}
     >
-      <header className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 pr-7">
+      <header className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 pr-7">
+        {/* Cabeza de quien habla: pone la misma expresión que su avatar */}
+        <BotHead
+          provider={turn.provider}
+          size={42}
+          expresion={live ? undefined : turn.expresion}
+        />
         <span
           className={cn(
             "font-display text-xs font-bold tracking-widest uppercase",
@@ -1158,35 +1420,61 @@ function TurnCard({ item, onCopy }: { item: Item; onCopy: () => void }) {
           )}
         >
           {turn.speaker}
+          {moderator && " · DeepSeek"}
         </span>
-        <span className="rounded-full bg-neu px-2 py-0.5 text-[11px] font-semibold shadow-neu-inset">
-          {getProfile(turn.profile).name}
-        </span>
-        <span className="text-[11px] text-muted-foreground">
-          Ronda {turn.round} de {DEBATE_ROUNDS} · intervención {turn.index + 1}{" "}
-          de {DEBATE_TOTAL_TURNS}
-        </span>
-        {!live && turn.text && (
-          <span className="rounded-full bg-muted px-1.5 py-px text-[9px] font-semibold tracking-wide text-muted-foreground uppercase">
-            {MOOD_LABEL[readMood(turn.text)]}
+        <span className="chip">{profileName(turn)}</span>
+        {conclusion ? (
+          <span className="text-[11px] font-semibold text-deepseek">
+            Conclusión
+          </span>
+        ) : (
+          turn.role === "debater" && (
+            <span className="text-[11px] text-muted-foreground">
+              Ronda {turn.round} de {DEBATE_ROUNDS}
+            </span>
+          )
+        )}
+        {!live && (
+          <span
+            title={`avatar.play("${turn.expresion}")`}
+            className="chip chip-expr"
+          >
+            {expressionName(turn.expresion)}{" "}
+            <code className="font-mono text-[9px] opacity-70">
+              {turn.expresion}
+            </code>
+          </span>
+        )}
+        {tone !== "calm" && (
+          <span className="tone-chip" data-tone={tone}>
+            <span aria-hidden>{toneInfo.icon}</span> {toneInfo.name}
           </span>
         )}
       </header>
-      {!live && (
+      {!live && !conclusion && (
         <button
           type="button"
           onClick={onCopy}
           title="Copiar intervención"
           aria-label={`Copiar la intervención de ${turn.speaker}`}
-          className="absolute top-2 right-2 grid size-7 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+          className="absolute top-2.5 right-2.5 grid size-7 place-items-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
         >
           <HugeiconsIcon icon={Copy01Icon} size={14} />
         </button>
       )}
       {turn.text ? (
-        <p className="whitespace-pre-wrap">{turn.text}</p>
+        <p className="bubble-text whitespace-pre-wrap">{turn.text}</p>
       ) : (
         <p className="animate-pulse text-muted-foreground">Pensando…</p>
+      )}
+      {conclusion && (
+        <button
+          type="button"
+          onClick={onShowConclusion}
+          className="mt-2 rounded-full bg-neu px-4 py-1.5 text-xs font-semibold text-deepseek shadow-neu-sm transition-shadow active:shadow-neu-inset"
+        >
+          Ver la conclusión completa ↓
+        </button>
       )}
     </article>
   )
@@ -1202,6 +1490,7 @@ function Synthesis({
   return (
     <section
       ref={ref}
+      tabIndex={-1}
       aria-labelledby="synthesis-title"
       className="hud-panel animate-rise rounded-3xl border-2 border-deepseek bg-neu p-4 shadow-[0_0_28px_color-mix(in_oklab,var(--deepseek)_35%,transparent)] sm:p-5"
     >
@@ -1212,7 +1501,8 @@ function Synthesis({
         Conclusión de la moderadora
       </h2>
       <p className="text-xs text-muted-foreground">
-        {m.speaker} · resumen del debate
+        {m.speaker} · Moderadora · resumen del debate · expresión{" "}
+        {expressionName(m.expresion)}
       </p>
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
         <Points

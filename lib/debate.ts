@@ -2,12 +2,19 @@
 // validación, nombres, reglas de cada turno, mensajes para el modelo y síntesis final.
 import type { ChatMessage } from "@/lib/chat-types"
 import {
+  EXPRESSION_IDS,
+  FALLBACK_EXPRESSION,
+  normalizeExpression,
+  type Expression,
+} from "@/lib/expressions"
+import {
   DEBATERS,
   DEBATE_ROUNDS,
   DEBATE_TOTAL_TURNS,
   MAX_QUESTION_CHARS,
   MAX_TURN_CHARS,
   MEDIATOR_NAME,
+  MODEL_ID,
   PROFILE_IDS,
   PROVIDER_LABEL,
   getProfile,
@@ -18,8 +25,9 @@ import {
   type DebateTurn,
   type DebaterId,
   type ProfileId,
+  type WireTurn,
 } from "@/lib/profiles"
-import { IRIS_PROMPT, getProfilePrompt } from "@/lib/prompts"
+import { IRIS_PROMPT, TURN_FORMAT, getProfilePrompt } from "@/lib/prompts"
 
 // Respuestas concisas: el límite se pide en el prompt y se refuerza con el tope de tokens.
 export const DEBATER_WORDS = 70
@@ -108,7 +116,8 @@ export function describeDebater(
 export function makeTurn(
   index: number,
   profiles: Record<DebaterId, ProfileId>,
-  text: string
+  text: string,
+  expresion: Expression = FALLBACK_EXPRESSION
 ): DebateTurn {
   const provider = speakerAt(index)
   return {
@@ -119,6 +128,142 @@ export function makeTurn(
     profile: profiles[provider],
     speaker: PROVIDER_LABEL[provider],
     text,
+    expresion,
+  }
+}
+
+/**
+ * Turno tal y como lo recibe la interfaz. El modelo solo genera `texto` y
+ * `expresion`; `modelo` y `personalidad` los pone el servidor según la configuración.
+ */
+export function toWireTurn(turn: DebateTurn, expresionValida = true): WireTurn {
+  return {
+    modelo: MODEL_ID[turn.provider],
+    personalidad: turn.profile,
+    texto: turn.text,
+    expresion: turn.expresion,
+    expresionValida,
+    index: turn.index,
+    round: turn.round,
+    speaker: turn.speaker,
+  }
+}
+
+/**
+ * Lee la salida de un participante: {"texto": "...", "expresion": "..."}.
+ * Si el JSON no es válido se conserva el texto; si `expresion` falta o no está
+ * en el catálogo, se usa "idle".
+ */
+export function parseTurnOutput(raw: string): {
+  texto: string
+  expresion: Expression
+  valid: boolean
+} {
+  const clean = raw
+    .replace(/<think>[\s\S]*?<\/think>/g, "")
+    .replace(/^[\s\S]*<\/think>/, "")
+    .trim()
+  const start = clean.indexOf("{")
+  const data = start >= 0 ? parseLoose(clean.slice(start)) : null
+  if (data && typeof data.texto === "string") {
+    return { texto: data.texto.trim(), ...normalizeExpression(data.expresion) }
+  }
+  // Sin JSON: todo es texto. Si el JSON está roto, se rescata el campo texto.
+  const partial = start >= 0 ? extractTexto(clean.slice(start)) : null
+  return {
+    texto: (partial ?? clean).trim(),
+    expresion: FALLBACK_EXPRESSION,
+    valid: false,
+  }
+}
+
+/** Valor (aunque esté incompleto) del campo "texto" de un JSON. */
+function extractTexto(json: string): string | null {
+  const m = /"texto"\s*:\s*"/.exec(json)
+  if (!m) return null
+  const reader = new TextoReader()
+  return reader.feed(json.slice(m.index + m[0].length), true)
+}
+
+/**
+ * Lee en streaming el contenido de una cadena JSON (sin la comilla inicial),
+ * resolviendo los escapes. Devuelve el texto nuevo de cada trozo.
+ */
+export class TextoReader {
+  private pending = ""
+  done = false
+
+  feed(chunk: string, final = false): string {
+    if (this.done) return ""
+    const s = this.pending + chunk
+    this.pending = ""
+    let out = ""
+    let i = 0
+    while (i < s.length) {
+      const c = s[i]
+      if (c === '"') {
+        this.done = true
+        return out
+      }
+      if (c !== "\\") {
+        out += c
+        i++
+        continue
+      }
+      // Escape: hace falta el carácter siguiente (y 4 más para \uXXXX).
+      const next = s[i + 1]
+      if (next === undefined) break
+      if (next === "u") {
+        const hex = s.slice(i + 2, i + 6)
+        if (hex.length < 4) break
+        out += String.fromCharCode(parseInt(hex, 16) || 32)
+        i += 6
+        continue
+      }
+      out +=
+        ({ n: "\n", t: "\t", r: "", b: "", f: "" } as Record<string, string>)[
+          next
+        ] ?? next
+      i += 2
+    }
+    if (!final) this.pending = s.slice(i)
+    return out
+  }
+}
+
+/**
+ * Extrae en streaming el campo "texto" de la salida JSON de un participante.
+ * Si el modelo no responde en JSON, deja pasar el texto tal cual.
+ */
+export class TurnTextStreamer {
+  private buffer = ""
+  private mode: "unknown" | "json" | "plain" = "unknown"
+  private reader: TextoReader | null = null
+  /** Todo lo recibido, para el análisis final. */
+  raw = ""
+
+  feed(chunk: string): string {
+    this.raw += chunk
+    if (this.mode === "plain") return chunk
+    this.buffer += chunk
+    if (this.mode === "unknown") {
+      const head = this.buffer
+        .replace(/<think>[\s\S]*?<\/think>/g, "")
+        .trimStart()
+      if (!head || head.startsWith("<think>")) return ""
+      if (!head.startsWith("{") && !head.startsWith("`")) {
+        this.mode = "plain"
+        return head
+      }
+      this.mode = "json"
+    }
+    if (!this.reader) {
+      const m = /"texto"\s*:\s*"/.exec(this.buffer)
+      if (!m) return ""
+      this.reader = new TextoReader()
+      return this.reader.feed(this.buffer.slice(m.index + m[0].length))
+    }
+    return this.reader.feed(chunk)
   }
 }
 
@@ -134,9 +279,12 @@ REGLAS:
 - Ronda ${round} de ${DEBATE_ROUNDS}.
 - ${index === 0 ? "Abres el debate: fija tu postura con claridad." : `Responde a lo último que dijo ${PROVIDER_LABEL[rival]} y aporta algo nuevo.`}
 - Argumenta SIEMPRE con tu personalidad; se tiene que notar.
-- SÉ CONCISO: máximo ${DEBATER_WORDS} palabras, un solo párrafo, sin listas ni títulos. Termina siempre la frase.
+- SÉ CONCISO: el texto tiene máximo ${DEBATER_WORDS} palabras, un solo párrafo, sin listas ni títulos. Termina siempre la frase.
+- Elige la expresión según lo que dices en ESTA intervención (por ejemplo, wary si pones algo en duda, affirm si el otro te ha convencido).
 - Habla solo tú: no escribas tu nombre como prefijo ni inventes lo que dice el otro participante.
-${isFinal ? "- Última ronda: da tu conclusión y di en qué estarías dispuesto a ceder, si en algo." : "- No cierres el debate todavía."}`
+${isFinal ? "- Última ronda: da tu conclusión y di en qué estarías dispuesto a ceder, si en algo." : "- No cierres el debate todavía."}
+
+FORMATO: ${TURN_FORMAT}`
 }
 
 /**
@@ -167,7 +315,7 @@ export function buildTurnMessages(state: DebateState): ChatMessage[] {
   }
   // Recordatorio al final: los modelos obedecen mejor lo último que leen.
   messages[messages.length - 1].content +=
-    `\n\n(Responde como ${describeDebater(me, state.profiles)}, en máximo ${DEBATER_WORDS} palabras.)`
+    `\n\n(Responde como ${describeDebater(me, state.profiles)}, en máximo ${DEBATER_WORDS} palabras, solo con el JSON {"texto": "...", "expresion": "..."}.)`
   return messages
 }
 
@@ -188,16 +336,18 @@ export const SYNTHESIS_SCHEMA = {
       maxItems: 3,
     },
     cuestion_abierta: { type: "string", maxLength: 220 },
+    expresion: { type: "string", enum: EXPRESSION_IDS },
   },
-  required: ["acuerdos", "desacuerdos", "cuestion_abierta"],
+  required: ["acuerdos", "desacuerdos", "cuestion_abierta", "expresion"],
 } as const
 
 /** Mensajes para la conclusión de Iris: acuerdos, desacuerdos y cuestión abierta (JSON). */
 export function buildSynthesisMessages(state: DebateState): ChatMessage[] {
   const transcript = state.turns
+    .filter((t) => t.role === "debater")
     .map(
       (t) =>
-        `[Ronda ${t.round}] ${describeDebater(t.provider, state.profiles)}: ${t.text}`
+        `[Ronda ${t.round}] ${describeDebater(t.provider as DebaterId, state.profiles)}: ${t.text}`
     )
     .join("\n\n")
   return [
@@ -209,10 +359,11 @@ export function buildSynthesisMessages(state: DebateState): ChatMessage[] {
 TAREA: el debate entre ${describeDebater("openai", state.profiles)} y ${describeDebater("mistral", state.profiles)} ha terminado tras ${DEBATE_ROUNDS} rondas. Haz la conclusión.
 - Básate SOLO en las intervenciones transcritas; no inventes posturas ni datos.
 - Responde ÚNICAMENTE con un objeto JSON con esta forma exacta:
-  {"acuerdos": ["..."], "desacuerdos": ["..."], "cuestion_abierta": "..."}
+  {"acuerdos": ["..."], "desacuerdos": ["..."], "cuestion_abierta": "...", "expresion": "..."}
 - "acuerdos": puntos en los que ambos coinciden, aunque sea parcialmente (máx. 3 frases cortas). Si no hubo ninguno, lista vacía.
 - "desacuerdos": los choques principales, diciendo qué defiende cada uno (OpenAI o Mistral) (máx. 3 frases cortas).
 - "cuestion_abierta": UNA sola pregunta, de menos de 25 palabras, que el debate deja sin resolver. No encadenes varias preguntas.
+- "expresion": la expresión de tu avatar al presentar la conclusión, uno de los valores del catálogo (ver EXPRESIÓN).
 - Escribe en español y de forma concisa.`,
     },
     {
@@ -227,6 +378,8 @@ export function parseSynthesis(raw: string): {
   agreements: string[]
   disagreements: string[]
   openQuestion: string
+  expresion: Expression
+  expresionValida: boolean
 } | null {
   const clean = raw
     .replace(/<think>[\s\S]*?<\/think>/g, "")
@@ -238,6 +391,7 @@ export function parseSynthesis(raw: string): {
     acuerdos?: unknown
     desacuerdos?: unknown
     cuestion_abierta?: unknown
+    expresion?: unknown
   }
   const list = (v: unknown) =>
     Array.isArray(v)
@@ -252,7 +406,15 @@ export function parseSynthesis(raw: string): {
       ? firstQuestion(data.cuestion_abierta)
       : ""
   if (!agreements || !disagreements || !openQuestion) return null
-  return { agreements, disagreements, openQuestion }
+  // Si la expresión falta o no está en el catálogo se conserva la conclusión y se usa "idle".
+  const { expresion, valid } = normalizeExpression(data.expresion)
+  return {
+    agreements,
+    disagreements,
+    openQuestion,
+    expresion,
+    expresionValida: valid,
+  }
 }
 
 /**

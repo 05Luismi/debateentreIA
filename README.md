@@ -16,7 +16,25 @@ Proyecto de 0612 / 0613. Debate de **3 rondas** (6 intervenciones). En cada rond
 - **Intervenciones**: se recorren turno a turno con **Anterior** / **Siguiente**, el contador «Turno 2 de 6», el **filtro por participante** (Todos / OpenAI / Mistral), la línea de turnos numerados y **Reproducir / Pausar** (se detiene en el último turno o al iniciar otro debate). Cada intervención muestra quién habla, su personalidad y la ronda. Todo se hace con los datos ya recibidos; mientras DeepSeek prepara la conclusión ya se pueden recorrer.
 - **Cierre**: la conclusión de la moderadora aparece destacada. Si algo falla, **Reintentar** conserva la pregunta, las personalidades y los turnos ya recibidos. Un debate nuevo reinicia el turno, el filtro y la reproducción.
 - **Teclado**: Tab recorre los controles (foco siempre visible), ← / → cambian de turno y Esc detiene el debate.
-- Cada participante tiene una cara [BoopFace](https://github.com/CX-ArtLab/BoopFace) que reacciona a lo que dice y a lo que le dicen.
+- **Filtro Iris**: la conclusión de la moderadora es el último turno del recorrido («Turno 7 de 7»), con un botón que lleva a la conclusión completa.
+
+### Avatares y expresiones
+
+Tres avatares 3D con la cara [BoopFace](https://github.com/CX-ArtLab/BoopFace) original como visor, con un estilo común (visor negro con ojos de luz, cuerpo chibi) y una identidad propia:
+
+| Avatar | Modelo | Identidad |
+| --- | --- | --- |
+| Robot con armadura negra y luces verdes | OpenAI | participante |
+| Zorro de tela naranja y negro | Mistral | participante |
+| Zorro azul y blanco con capucha | DeepSeek (Iris) | **Moderadora** |
+
+- **La personalidad** la elige el usuario antes del debate. **La expresión** la decide el modelo en cada intervención: cada participante responde `{"texto": "...", "expresion": "..."}` y DeepSeek añade `expresion` a su conclusión. El catálogo y cuándo usar cada valor están en [lib/expressions.ts](lib/expressions.ts) y se incluyen en los prompts ([lib/prompts/index.ts](lib/prompts/index.ts), [lib/prompts/iris.ts](lib/prompts/iris.ts)).
+- **Validación en el servidor**: si `expresion` falta o no está en el catálogo, se conserva el texto y se usa `idle`. El servidor añade `modelo` y `personalidad` a partir de la configuración. Turno que recibe la interfaz:
+  `{ "modelo": "mistral", "personalidad": "esceptica", "texto": "…", "expresion": "wary", "expresionValida": true, … }`
+- **Reproducción**: al mostrar un turno (al llegar, al avanzar, al retroceder, al filtrar o con Reproducir), la interfaz ejecuta `avatar.play(turno.expresion)` en el avatar de ese modelo ([components/debate.tsx](components/debate.tsx), efecto «expresiones»). Cada tarjeta de turno muestra la expresión («Expresión: Recelo `wary`»).
+- **Turno activo**: el asiento de quien habla (o del turno visible) se hunde y muestra la etiqueta de texto «● Hablando» / «● En turno», que no depende de ninguna animación (movimiento reducido).
+- **Modo prueba · 37 expresiones**: botón en «Intervenciones». Carga un debate de ejemplo ([lib/demo.ts](lib/demo.ts)) con un turno por cada una de las 37 expresiones (las 28 de BoopFace y 9 emociones fuertes: molestia, frustración, gritar, furia, decepción, tristeza, llanto, nervios y risa), repartidos entre los tres avatares, sin llamar a los modelos, y lo recorre con la misma lógica de reproducción que un debate real.
+- **Fondo** ([components/backdrop.tsx](components/backdrop.tsx)): luces de los tres colores muy desenfocadas que se mueven despacio y un velo que oscurece los bordes, para que la tarjeta mande. Si añades `public/bg-loop.mp4`, se usa como vídeo en loop con desenfoque. Con movimiento reducido el fondo queda quieto y el vídeo no se muestra.
 
 ## Puesta en marcha
 
@@ -32,8 +50,8 @@ Las claves solo existen en `.env.local` (ignorado por git) o en las variables de
 ## Arquitectura
 
 - **Interfaz web** ([components/debate.tsx](components/debate.tsx)): coordina el debate en el navegador ([lib/stream-reply.ts](lib/stream-reply.ts)).
-  - OpenAI → `POST /api/openai` · Mistral → `POST /api/mistral` (en el servidor, con la API key), con `{ question, profiles: { openai, mistral }, turns }`.
-  - DeepSeek (conclusión) → el **navegador** llama directamente a Ollama (`NEXT_PUBLIC_OLLAMA_URL`, por defecto `http://localhost:11434`), pidiendo JSON con un esquema.
+  - OpenAI → `POST /api/openai` · Mistral → `POST /api/mistral` (en el servidor, con la API key), con `{ question, profiles: { openai, mistral }, turns }`. Responden en NDJSON: `{"tipo":"delta","texto":"…"}` mientras se escribe y `{"tipo":"turno","turno":{…}}` con el turno validado.
+  - DeepSeek (conclusión) → el **navegador** llama directamente a Ollama (`NEXT_PUBLIC_OLLAMA_URL`, por defecto `http://localhost:11434`), pidiendo JSON con un esquema, y envía la respuesta a **`POST /api/moderation`**, que la valida en el servidor (formato y `expresion`) y la identifica como `modelo: "deepseek"`.
   - Antes de empezar comprueba que Ollama responde, para no gastar llamadas de pago.
 - **`/api/openai` y `/api/mistral`** ([lib/server/turn-route.ts](lib/server/turn-route.ts)): validan la pregunta, los perfiles y el historial, comprueban que es su turno y devuelven la intervención en streaming. Del historial solo aceptan el texto: quién habla y con qué perfil lo recalcula el servidor.
 - **`POST /api/debate`** ([app/api/debate/route.ts](app/api/debate/route.ts)): ejecuta el debate entero **en el servidor** y devuelve **un JSON**. Es el endpoint de las pruebas del enunciado (llama a Ollama desde el servidor con `OLLAMA_URL`, así que se usa en local).
@@ -45,7 +63,7 @@ Las claves solo existen en `.env.local` (ignorado por git) o en las variables de
 { "question": "¿Debería prohibirse el uso de IA en las pruebas prácticas de programación?", "profiles": { "openai": "analitica", "mistral": "esceptica" } }
 ```
 
-Respuesta (`200`): `turns[]` con `{ index, round, role: "debater", provider, profile, speaker, text }` y, aparte, `moderation: { agreements[], disagreements[], openQuestion }` (de DeepSeek).
+Respuesta (`200`): `turns[]` con `{ modelo, personalidad, texto, expresion, expresionValida, index, round, speaker }` y, aparte, `moderation: { modelo: "deepseek", agreements[], disagreements[], openQuestion, expresion }`.
 
 Errores controlados: `{ "ok": false, "error": { "stage", "kind", "message" }, "turns": [...] }`
 
@@ -67,7 +85,12 @@ Con `npm run dev` arrancado (en PowerShell usa `curl.exe`). En la terminal de `n
 3. **Entrada inválida** → 400 y en el log `petición rechazada (400) sin llamar a ningún modelo`
    `curl.exe -s -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary "@pruebas/invalida-pregunta-vacia.json"`
    `curl.exe -s -X POST http://localhost:3000/api/debate -H "Content-Type: application/json" --data-binary "@pruebas/invalida-perfil-desconocido.json"`
-4. **Ollama no disponible**: cierra Ollama (bandeja → *Quit Ollama*) y repite la prueba 1 → `503` con `stage: "ollama"`, sin llamar a OpenAI ni a Mistral. Vuelve a abrirlo y repite: se completa.
+4. **Expresión de la moderadora validada en el servidor** (sin gastar llamadas): `expresion` válida, desconocida (`"bailar"` → `idle`) y ausente (→ `idle`). En el log aparece `expresion idle (falta o no está en el catálogo → idle)`.
+   `curl.exe -s -X POST http://localhost:3000/api/moderation -H "Content-Type: application/json" --data-binary "@pruebas/moderacion-expresion-valida.json"`
+   `curl.exe -s -X POST http://localhost:3000/api/moderation -H "Content-Type: application/json" --data-binary "@pruebas/moderacion-expresion-desconocida.json"`
+   `curl.exe -s -X POST http://localhost:3000/api/moderation -H "Content-Type: application/json" --data-binary "@pruebas/moderacion-sin-expresion.json"`
+5. **Las 37 expresiones**: en la web, botón **Modo prueba · 37 expresiones**. Recorre los turnos con Anterior / Siguiente (o Reproducir) y comprueba que cada avatar reproduce la expresión que indica su tarjeta.
+6. **Ollama no disponible**: cierra Ollama (bandeja → *Quit Ollama*) y repite la prueba 1 → `503` con `stage: "ollama"`, sin llamar a OpenAI ni a Mistral. Vuelve a abrirlo y repite: se completa.
 
 ## Vercel y Ollama
 

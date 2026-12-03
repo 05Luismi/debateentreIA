@@ -166,9 +166,12 @@ export async function streamCompletion(
     detail: string
     signal?: AbortSignal
     maxTokens: number
+    /** Pide salida JSON (texto + expresión). */
+    json?: boolean
   }
 ): Promise<ReadableStream<Uint8Array>> {
   const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
+  if (opts.json) extra.response_format = { type: "json_object" }
   log(
     opts.requestId,
     `→ ${LABEL[stage]} · modelo ${cfg.model} · ${opts.detail} (streaming)`
@@ -285,7 +288,7 @@ export async function chatCompletion(
   }
 ): Promise<{ text: string; truncated: boolean }> {
   const { cfg, apiKey, extra } = prepare(stage, opts.maxTokens)
-  // Salida JSON garantizada (la usa el balance final de la mediadora).
+  // Salida JSON garantizada: {"texto": "...", "expresion": "..."}.
   if (opts.json) extra.response_format = { type: "json_object" }
 
   log(

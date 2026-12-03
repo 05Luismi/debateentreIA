@@ -3,7 +3,21 @@
 import * as React from "react"
 import type { BoopFace, BoopFaceAction, BoopFaceWaitingOptions } from "boopface"
 
-import { BotScene, createLive, type BotLive } from "@/components/bot-3d"
+import {
+  BotScene,
+  createLive,
+  type BotLive,
+  type LiveLoop,
+} from "@/components/bot-3d"
+import {
+  TONE_LABEL,
+  boopAction,
+  expressionName,
+  isExpression,
+  toneOf,
+  type Expression,
+  type Tone,
+} from "@/lib/expressions"
 import {
   ACCENT,
   BASE_EYES,
@@ -31,6 +45,14 @@ export type BotFaceHandle = {
    * `power` va de 0.5 (suave) a 1.5 (muy intensa). `quiet` no cambia el rótulo.
    */
   react(action: BoopFaceAction, power?: number, quiet?: boolean): void
+  /**
+   * Reproduce exactamente una expresión del catálogo (avatar.play(turno.expresion)):
+   * la de BoopFace (o la base de una emoción fuerte), más boca, cejas, color,
+   * efectos y gesto del cuerpo 3D. El rótulo muestra su nombre.
+   * Con `talkMs`, después "dice" la intervención durante ese tiempo con el tono
+   * de la expresión: gritando de furia, sollozando, riendo…
+   */
+  play(action: Expression, talkMs?: number): void
   /** Vuelve al reposo y olvida el estado de ánimo. */
   reset(): void
 }
@@ -65,10 +87,18 @@ type Motion =
   | "charge"
 
 /** Posición de las cejas (ver [data-brows] en globals.css). */
-type Brows = "neutral" | "angry" | "sad" | "up" | "happy" | "skeptic" | "focus"
+type Brows =
+  | "neutral"
+  | "angry"
+  | "furious"
+  | "sad"
+  | "worried"
+  | "up"
+  | "happy"
+  | "skeptic"
+  | "focus"
 
 type Loop = "idle" | "talk" | "think" | "listen"
-type MoodLoop = "seethe" | "sulk" | "giddy"
 
 /**
  * Estado de ánimo acumulado (0…1). Sube con cada reacción y se apaga solo:
@@ -96,7 +126,85 @@ type Emotion = {
 }
 
 /** Qué hace cada emoción con los ojos, la boca, las cejas, el color y el movimiento. */
-const EMOTION: Partial<Record<BoopFaceAction, Emotion>> = {
+const EMOTION: Partial<Record<BoopFaceAction | Expression, Emotion>> = {
+  // ---- Emociones fuertes (se apoyan en una expresión BoopFace, ver lib/expressions.ts)
+  irritated: {
+    caption: "Se molesta",
+    motion: "tremble",
+    mouth: "snarl",
+    brows: "angry",
+    feel: { anger: 0.38, joy: -0.2 },
+    eyes: "#ffd28a",
+  },
+  frustrated: {
+    caption: "Se frustra",
+    motion: "stomp",
+    mouth: "grit",
+    brows: "worried",
+    sweat: true,
+    feel: { anger: 0.45, sadness: 0.25, joy: -0.3 },
+    eyes: "#ffb38a",
+  },
+  shout: {
+    caption: "¡Grita!",
+    motion: "charge",
+    mouth: "shout",
+    brows: "furious",
+    feel: { anger: 0.7, joy: -0.4, blush: -0.4 },
+    eyes: "#ff8a5c",
+  },
+  furious: {
+    caption: "¡Furia!",
+    motion: "stomp",
+    mouth: "shout",
+    brows: "furious",
+    then: ["refuse", "angry"],
+    feel: { anger: 1, joy: -0.6, blush: -0.6, sadness: -0.3 },
+    eyes: "#ff5a3c",
+  },
+  disappointed: {
+    caption: "Se decepciona",
+    motion: "deflate",
+    mouth: "pout",
+    brows: "sad",
+    feel: { sadness: 0.38, joy: -0.3, anger: -0.1 },
+    eyes: "#c3cbe0",
+  },
+  sad: {
+    caption: "Se entristece",
+    motion: "deflate",
+    mouth: "frown",
+    brows: "sad",
+    feel: { sadness: 0.6, joy: -0.5, anger: -0.3 },
+    eyes: "#9fc0ff",
+  },
+  cry: {
+    caption: "Llora",
+    motion: "deflate",
+    mouth: "sob",
+    brows: "worried",
+    feel: { sadness: 1, joy: -0.7, anger: -0.5 },
+    eyes: "#8fb8ff",
+  },
+  nervous: {
+    caption: "Se pone nervioso",
+    motion: "tremble",
+    mouth: "chatter",
+    brows: "worried",
+    sweat: true,
+    feel: { blush: 0.2, sadness: 0.12 },
+    eyes: "#e8f1ff",
+  },
+  laugh: {
+    caption: "Se ríe",
+    motion: "hop2",
+    mouth: "laugh",
+    brows: "happy",
+    then: ["bounce"],
+    feel: { joy: 0.8, anger: -0.4, sadness: -0.4 },
+    eyes: "#fff3b0",
+  },
+
   angry: {
     caption: "Se indigna",
     motion: "stomp",
@@ -235,6 +343,30 @@ const EMOTION: Partial<Record<BoopFaceAction, Emotion>> = {
   },
 }
 
+/** Boca y cejas de las expresiones que no tienen emoción propia arriba. */
+const EXTRA_MOUTH: Partial<Record<Expression, MouthShape>> = {
+  idle: "rest",
+  bored: "flat",
+  "waiting-spin": "hmm",
+  "waiting-wrap": "hmm",
+  "waiting-wave": "wavy",
+  input: "flat",
+  random: "O",
+  sleep: "flat",
+  wake: "O",
+}
+const EXTRA_BROWS: Partial<Record<Expression, Brows>> = {
+  idle: "neutral",
+  bored: "sad",
+  "waiting-spin": "skeptic",
+  "waiting-wrap": "skeptic",
+  "waiting-wave": "up",
+  input: "focus",
+  random: "up",
+  sleep: "sad",
+  wake: "up",
+}
+
 /** Boca y cejas según lo que esté haciendo. */
 const LOOP_FACE: Record<Loop, { mouth: MouthShape; brows: Brows }> = {
   idle: { mouth: "rest", brows: "neutral" },
@@ -243,10 +375,46 @@ const LOOP_FACE: Record<Loop, { mouth: MouthShape; brows: Brows }> = {
   listen: { mouth: "smile", brows: "up" },
 }
 
+/** Cómo habla según el tono: boca, cejas y movimiento del cuerpo. */
+const TALK_FACE: Record<
+  Tone,
+  { mouth: MouthShape; brows: Brows; loop: LiveLoop }
+> = {
+  calm: { mouth: "talk", brows: "neutral", loop: "talk" },
+  angry: { mouth: "snarl", brows: "angry", loop: "rant" },
+  furious: { mouth: "shout", brows: "furious", loop: "rant" },
+  sad: { mouth: "frown", brows: "sad", loop: "weep" },
+  crying: { mouth: "sob", brows: "worried", loop: "weep" },
+  happy: { mouth: "laugh", brows: "happy", loop: "giddy" },
+  nervous: { mouth: "chatter", brows: "worried", loop: "fidget" },
+}
+
+/** Expresión BoopFace que se repite mientras habla con ese tono (los ojos no se calman). */
+const TALK_EYES: Partial<Record<Tone, BoopFaceAction[]>> = {
+  angry: ["angry", "shake"],
+  furious: ["angry", "refuse"],
+  sad: ["failure"],
+  crying: ["failure"],
+  happy: ["bounce", "success"],
+  nervous: ["wary"],
+}
+/** Cada cuánto repite la expresión de los ojos mientras habla con tono. */
+const TALK_EYES_MS = 2600
+
+/** Estado de ánimo visible (indicador bajo el personaje). */
+function moodTone(f: Feelings): Tone {
+  if (f.anger > 0.75) return "furious"
+  if (f.anger > 0.35) return "angry"
+  if (f.sadness > 0.75) return "crying"
+  if (f.sadness > 0.32) return "sad"
+  if (f.joy > 0.45 || f.blush > 0.5) return "happy"
+  return "calm"
+}
+
 const NO_FEELINGS: Feelings = { anger: 0, joy: 0, blush: 0, sadness: 0 }
 /** Cada cuánto se apagan los sentimientos y cuánto queda de ellos. */
 const TICK_MS = 300
-const DECAY: Feelings = { anger: 0.965, joy: 0.95, blush: 0.95, sadness: 0.965 }
+const DECAY: Feelings = { anger: 0.975, joy: 0.95, blush: 0.95, sadness: 0.975 }
 /** Cuánto dura un gesto (boca, cejas) antes de volver al de reposo. */
 const GESTURE_MS = 2400
 
@@ -297,9 +465,13 @@ function moodFace(
   f: Feelings,
   loop: Loop
 ): { mouth: MouthShape; brows: Brows } {
+  // Hablando, el ánimo acumulado se nota: con rabia grita, con pena solloza.
+  if (loop === "talk") return TALK_FACE[moodTone(f)]
   if (loop !== "idle") return LOOP_FACE[loop]
+  if (f.anger > 0.8) return { mouth: "snarl", brows: "furious" }
   if (f.anger > 0.6) return { mouth: "grit", brows: "angry" }
   if (f.anger > 0.3) return { mouth: "flat", brows: "angry" }
+  if (f.sadness > 0.75) return { mouth: "sob", brows: "worried" }
   if (f.sadness > 0.5) return { mouth: "frown", brows: "sad" }
   if (f.blush > 0.5) return { mouth: "cat", brows: "happy" }
   if (f.joy > 0.55) return { mouth: "smile", brows: "happy" }
@@ -339,6 +511,10 @@ export function BotFace({
   const loopEl = React.useRef<HTMLDivElement>(null)
   const shadow = React.useRef<HTMLSpanElement>(null)
   const rage = React.useRef<HTMLSpanElement>(null)
+  const moodEl = React.useRef<HTMLSpanElement>(null)
+  /** Tono con el que está diciendo su intervención (null = no la está diciendo). */
+  const talkTone = React.useRef<Tone | null>(null)
+  const talkTimers = React.useRef<ReturnType<typeof setTimeout>[]>([])
   const blushL = React.useRef<HTMLSpanElement>(null)
   const blushR = React.useRef<HTMLSpanElement>(null)
   /** La cara BoopFace; la escena 3D la coloca sobre el visor. */
@@ -360,6 +536,8 @@ export function BotFace({
     brows: "",
     loop: "",
     fx: "",
+    mood: "",
+    tint: "",
   })
   /** Cada reacción nueva cancela la cadena de expresiones de la anterior. */
   const token = React.useRef(0)
@@ -394,13 +572,39 @@ export function BotFace({
     }
 
     const g = gestureNow.current
-    const face = moodFace(f, baseLoop.current)
+    const tone = talkTone.current
+    const face = tone ? TALK_FACE[tone] : moodFace(f, baseLoop.current)
     const brows = g?.brows ?? face.brows
     if (brows !== last.brows) {
       node.dataset.brows = brows
+      // Párpados de luz: cierran los ojos por dentro (ira) o por fuera (pena).
+      node.dataset.lids =
+        brows === "angry" || brows === "furious"
+          ? brows
+          : brows === "sad" || brows === "worried"
+            ? "sad"
+            : "none"
       last.brows = brows
     }
     setMouth(g?.mouth ?? face.mouth)
+
+    // Tinte de la pantalla: rojo de rabia, azul de pena.
+    const tint = `${clamp01((f.anger - 0.25) * 1.4).toFixed(2)}|${clamp01((f.sadness - 0.25) * 1.3).toFixed(2)}`
+    if (tint !== last.tint) {
+      const [r, b] = tint.split("|")
+      node.style.setProperty("--rage", r)
+      node.style.setProperty("--gloom", b)
+      last.tint = tint
+    }
+
+    // Indicador de ánimo bajo el personaje.
+    const mood = tone && tone !== "calm" ? tone : moodTone(f)
+    if (mood !== last.mood && moodEl.current) {
+      const m = TONE_LABEL[mood]
+      moodEl.current.dataset.mood = mood
+      moodEl.current.textContent = `${m.icon} ${m.name}`
+      last.mood = mood
+    }
 
     const blush = clamp01(f.blush * 1.4).toFixed(2)
     if (blushL.current) blushL.current.style.opacity = blush
@@ -412,9 +616,11 @@ export function BotFace({
     const fx = {
       steam: f.anger > 0.68,
       vein: f.anger > 0.42,
-      glitch: f.anger > 0.55,
-      tears: f.sadness > 0.45,
+      glitch: f.anger > 0.85,
+      tears: f.sadness > 0.55 || tone === "crying",
+      streams: f.sadness > 0.85 || tone === "crying",
       sparkle: f.joy > 0.55 || f.blush > 0.6,
+      talking: !!tone,
     }
     const fxKey = JSON.stringify(fx)
     if (fxKey !== last.fx) {
@@ -426,8 +632,12 @@ export function BotFace({
     }
 
     // Movimiento continuo: si no habla ni piensa, refleja cómo se siente.
-    let loop: Loop | MoodLoop = baseLoop.current
-    if (loop === "idle") {
+    let loop: LiveLoop = baseLoop.current
+    if (tone) loop = TALK_FACE[tone].loop
+    else if (loop === "talk") {
+      const mt = moodTone(f)
+      if (mt !== "calm" && mt !== "happy") loop = TALK_FACE[mt].loop
+    } else if (loop === "idle") {
       if (f.anger > 0.7) loop = "seethe"
       else if (f.sadness > 0.5) loop = "sulk"
       else if (f.joy > 0.65) loop = "giddy"
@@ -476,6 +686,7 @@ export function BotFace({
       cancelAnimationFrame(frame)
       window.removeEventListener("pointermove", onPointer)
       pending.forEach(clearTimeout)
+      talkTimers.current.forEach(clearTimeout)
       clearTimeout(captionTimer.current)
       clearTimeout(gestureTimer.current)
       clearTimeout(voiceTimer.current)
@@ -503,7 +714,15 @@ export function BotFace({
       if (text && ms)
         captionTimer.current = setTimeout(() => setCaption(null), ms)
     }
+    /** Deja de "decir" la intervención con tono. */
+    const endTalk = () => {
+      talkTimers.current.forEach(clearTimeout)
+      talkTimers.current = []
+      talkTone.current = null
+      live.current.voice = 0
+    }
     const setLoop = (loop: Loop) => {
+      endTalk()
       baseLoop.current = loop
       gestureNow.current = null
       clearTimeout(gestureTimer.current)
@@ -602,6 +821,7 @@ export function BotFace({
 
         if (!quiet)
           label(snaps ? "¡Pierde los papeles!" : (e?.caption ?? null), 2800)
+        endTalk()
         baseLoop.current = "idle"
         feel(e?.feel, power)
         if (e?.eyes)
@@ -626,8 +846,101 @@ export function BotFace({
         }
         playChain(chain)
       },
+      play: (action, talkMs = 0) => {
+        const base = boopAction(action)
+        const e = EMOTION[action] ?? EMOTION[base]
+        const tone = toneOf(action)
+        label(isExpression(action) ? expressionName(action) : action, 2800)
+        endTalk()
+        baseLoop.current = "idle"
+        feel(e?.feel, 1)
+        if (e?.eyes)
+          eyeFlash.current = {
+            color: e.eyes,
+            until: Date.now() + (tone === "furious" ? 3200 : 1600),
+          }
+        gesture(
+          e?.mouth ?? EXTRA_MOUTH[action],
+          e?.brows ?? EXTRA_BROWS[action]
+        )
+        if (e?.sweat) sweat()
+        paint()
+        live.current.gesture = { action, power: 1, start: performance.now() }
+        if (action === "furious") {
+          // La furia se lanza hacia el rival y luego pisotea.
+          move("charge", 1.4)
+          later(() => move("stomp", 1.4), 650)
+        } else if (e?.motion) move(e.motion, tone === "calm" ? 1 : 1.25)
+        // Sale de "pensando/hablando" y reproduce la expresión pedida.
+        const mine = ++token.current
+        withFace(async (face) => {
+          if (token.current !== mine) return
+          face.stopWaiting()
+          // "Despertar" solo se ve si estaba dormido (p. ej. al retroceder a ese turno).
+          if (action === "wake") {
+            await face.sleep()
+            await new Promise((r) => setTimeout(r, 700))
+            if (token.current !== mine) return
+          }
+          await face.play(base)
+          // Las emociones fuertes encadenan su remate (p. ej. furia: niega y se enfada otra vez).
+          if (action === base) return
+          for (const next of e?.then ?? []) {
+            if (token.current !== mine) break
+            await face.play(next)
+          }
+        })
+
+        // Después de la expresión, "dice" la intervención con su tono.
+        if (talkMs <= 0) return
+        const startAt = 1300
+        const t0 = setTimeout(() => {
+          if (token.current !== mine) return
+          talkTone.current = tone
+          gestureNow.current = null
+          paint()
+          // Los ojos repiten la emoción mientras habla (furia, llanto, risa…).
+          const eyes = TALK_EYES[tone]
+          if (eyes) {
+            let i = 0
+            const again = () => {
+              if (token.current !== mine || !talkTone.current) return
+              const a = eyes[i++ % eyes.length]
+              withFace((f) => f.play(a))
+              talkTimers.current.push(setTimeout(again, TALK_EYES_MS))
+            }
+            talkTimers.current.push(setTimeout(again, TALK_EYES_MS))
+          }
+          // Nivel de voz para el cuerpo 3D: fuerte y rápido con furia, flojo con pena.
+          const loud =
+            tone === "furious"
+              ? 1
+              : tone === "angry"
+                ? 0.8
+                : tone === "sad" || tone === "crying"
+                  ? 0.3
+                  : 0.55
+          const pulse = () => {
+            if (token.current !== mine || !talkTone.current) return
+            live.current.voice = loud * (0.45 + Math.random() * 0.55)
+            talkTimers.current.push(
+              setTimeout(pulse, tone === "furious" ? 110 : 170)
+            )
+          }
+          pulse()
+          talkTimers.current.push(
+            setTimeout(() => {
+              if (token.current !== mine) return
+              endTalk()
+              paint()
+            }, talkMs)
+          )
+        }, startAt)
+        talkTimers.current.push(t0)
+      },
       reset: () => {
         label(null)
+        endTalk()
         feelings.current = { ...NO_FEELINGS }
         eyeFlash.current = null
         live.current.gesture = null
@@ -669,17 +982,20 @@ export function BotFace({
         visibility: "hidden",
       }}
     >
-      <boop-face
-        ref={el}
-        size={VISOR_PX}
-        eye-color={baseEyes}
-        antenna="false"
-        auto-sleep="60000"
-        aria-hidden
-        style={{ display: "block", width: "100%", height: "100%" }}
-      />
-      <VisorMarks mouth={mouth} />
-      <FaceFx blushL={blushL} blushR={blushR} />
+      {/* La pantalla se recorta con la forma del aro del visor: nunca se sale de la cabeza */}
+      <div className="bf-screen">
+        <boop-face
+          ref={el}
+          size={VISOR_PX}
+          eye-color={baseEyes}
+          antenna="false"
+          auto-sleep="60000"
+          aria-hidden
+          style={{ display: "block", width: "100%", height: "100%" }}
+        />
+        <VisorMarks mouth={mouth} />
+        <FaceFx blushL={blushL} blushR={blushR} />
+      </div>
     </div>
   )
 
@@ -687,7 +1003,9 @@ export function BotFace({
     <div
       ref={root}
       className={cn("relative shrink-0", className)}
+      data-provider={provider}
       data-brows="neutral"
+      data-lids="none"
       style={{ ...vars, width: size, height }}
       onPointerDown={poke}
       onPointerEnter={() => (live.current.hover = true)}
@@ -735,6 +1053,11 @@ export function BotFace({
           <HeadFx />
         </div>
       </div>
+
+      {/* Estado de ánimo: se lee de un vistazo si está furioso, triste o contento */}
+      <span ref={moodEl} aria-hidden data-mood="calm" className="bf-mood">
+        ● Tranquilo
+      </span>
 
       {caption && (
         <span

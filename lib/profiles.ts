@@ -1,3 +1,5 @@
+import type { Expression } from "@/lib/expressions"
+
 // Catálogo de personalidades, reparto de papeles y tipos compartidos por cliente y servidor.
 //
 // Reparto:
@@ -79,6 +81,14 @@ export type DebaterId = (typeof DEBATERS)[number]
 export const MEDIATOR = "ollama" as const
 export const MEDIATOR_NAME = "Iris"
 
+/** Identificador público de cada modelo (campo `modelo` de cada turno). */
+export const MODEL_ID: Record<Provider, "openai" | "mistral" | "deepseek"> = {
+  openai: "openai",
+  mistral: "mistral",
+  ollama: "deepseek",
+}
+export type ModelId = (typeof MODEL_ID)[Provider]
+
 /** Nombre con el que se identifica a cada participante. */
 export const PROVIDER_LABEL: Record<Provider, string> = {
   openai: "OpenAI",
@@ -114,14 +124,34 @@ export function roundAt(index: number): number {
 export type DebateTurn = {
   index: number
   round: number
-  role: "debater"
-  provider: DebaterId
-  /** Personalidad con la que argumenta. */
-  profile: ProfileId
-  /** Nombre visible: "OpenAI" o "Mistral". */
+  /** En un debate real solo intervienen los participantes; la moderadora habla en el modo de prueba. */
+  role: "debater" | "moderator"
+  provider: Provider
+  /** Personalidad con la que argumenta (null para la moderadora). */
+  profile: ProfileId | null
+  /** Nombre visible: "OpenAI", "Mistral" o "Iris". */
   speaker: string
   text: string
+  /** Expresión que ha elegido el modelo para esta intervención (validada en el servidor). */
+  expresion: Expression
 }
+
+/** Turno tal y como lo entrega el servidor: el modelo genera texto y expresión; el servidor añade modelo y personalidad. */
+export type WireTurn = {
+  modelo: ModelId
+  personalidad: ProfileId | null
+  texto: string
+  expresion: Expression
+  /** true si el modelo devolvió una expresión del catálogo; false si se ha usado "idle". */
+  expresionValida: boolean
+  index: number
+  round: number
+  speaker: string
+}
+
+/** Eventos del streaming de /api/openai y /api/mistral (una línea JSON por evento). */
+export type TurnEvent =
+  { tipo: "delta"; texto: string } | { tipo: "turno"; turno: WireTurn }
 
 /** Estado del debate que el cliente envía al servidor en cada turno. */
 export type DebateState = {
@@ -133,7 +163,10 @@ export type DebateState = {
 /** Conclusión de la moderadora. */
 export type Moderation = {
   provider: "ollama"
+  modelo: "deepseek"
   speaker: string
+  /** Expresión que ha elegido DeepSeek para presentar la conclusión. */
+  expresion: Expression
   agreements: string[]
   disagreements: string[]
   openQuestion: string
@@ -156,7 +189,7 @@ export type DebateSuccess = {
     speaker: string
     model: string
   }[]
-  turns: DebateTurn[]
+  turns: WireTurn[]
   moderation: Moderation
   durationMs: number
 }
@@ -165,7 +198,7 @@ export type DebateFailure = {
   ok: false
   id?: string
   error: DebateError
-  turns?: DebateTurn[]
+  turns?: WireTurn[]
 }
 
 export type DebateResponse = DebateSuccess | DebateFailure

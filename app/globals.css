@@ -5,7 +5,7 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-display);
   --font-sans: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -47,73 +47,83 @@
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
+/* Paleta verde bosque:
+   #051F20 · #0B2B26 · #163832 · #235347 · #8EB69B · #DAF1DE
+   Claro: fondo menta (#DAF1DE) y texto bosque. Oscuro: fondo bosque y texto menta. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.147 0.004 49.3);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.147 0.004 49.3);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.147 0.004 49.3);
-  --primary: oklch(0.214 0.009 43.1);
-  --primary-foreground: oklch(0.986 0.002 67.8);
-  --secondary: oklch(0.96 0.002 17.2);
-  --secondary-foreground: oklch(0.214 0.009 43.1);
-  --muted: oklch(0.96 0.002 17.2);
-  --muted-foreground: oklch(0.547 0.021 43.1);
-  --accent: oklch(0.96 0.002 17.2);
-  --accent-foreground: oklch(0.214 0.009 43.1);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0.005 34.3);
-  --input: oklch(0.922 0.005 34.3);
-  --ring: oklch(0.714 0.014 41.2);
-  --chart-1: oklch(0.879 0.169 91.605);
-  --chart-2: oklch(0.769 0.188 70.08);
-  --chart-3: oklch(0.666 0.179 58.318);
-  --chart-4: oklch(0.555 0.163 48.998);
-  --chart-5: oklch(0.473 0.137 46.201);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.986 0.002 67.8);
-  --sidebar-foreground: oklch(0.147 0.004 49.3);
-  --sidebar-primary: oklch(0.214 0.009 43.1);
-  --sidebar-primary-foreground: oklch(0.986 0.002 67.8);
-  --sidebar-accent: oklch(0.96 0.002 17.2);
-  --sidebar-accent-foreground: oklch(0.214 0.009 43.1);
-  --sidebar-border: oklch(0.922 0.005 34.3);
-  --sidebar-ring: oklch(0.714 0.014 41.2);
+  --pal-1: #051f20;
+  --pal-2: #0b2b26;
+  --pal-3: #163832;
+  --pal-4: #235347;
+  --pal-5: #8eb69b;
+  --pal-6: #daf1de;
+
+  --background: #daf1de;
+  --foreground: #051f20;
+  --card: #e6f6e9;
+  --card-foreground: #051f20;
+  --popover: #e6f6e9;
+  --popover-foreground: #051f20;
+  --primary: #163832;
+  --primary-foreground: #daf1de;
+  --secondary: #c5e3cc;
+  --secondary-foreground: #0b2b26;
+  --muted: #c5e3cc;
+  --muted-foreground: #3d6656;
+  --accent: #c5e3cc;
+  --accent-foreground: #0b2b26;
+  --destructive: oklch(0.55 0.2 27);
+  --border: rgb(35 83 71 / 0.18);
+  --input: rgb(35 83 71 / 0.22);
+  --ring: #235347;
+  --chart-1: #8eb69b;
+  --chart-2: #235347;
+  --chart-3: #163832;
+  --chart-4: #0b2b26;
+  --chart-5: #051f20;
+  --radius: 0.75rem;
+  --sidebar: #e6f6e9;
+  --sidebar-foreground: #051f20;
+  --sidebar-primary: #163832;
+  --sidebar-primary-foreground: #daf1de;
+  --sidebar-accent: #c5e3cc;
+  --sidebar-accent-foreground: #0b2b26;
+  --sidebar-border: rgb(35 83 71 / 0.18);
+  --sidebar-ring: #235347;
 }
 
 .dark {
-  --background: oklch(0.14 0.035 268);
-  --foreground: oklch(0.96 0.01 250);
-  --card: oklch(0.19 0.04 268);
-  --card-foreground: oklch(0.96 0.01 250);
-  --popover: oklch(0.19 0.04 268);
-  --popover-foreground: oklch(0.96 0.01 250);
-  --primary: oklch(0.85 0.14 205);
-  --primary-foreground: oklch(0.16 0.04 268);
-  --secondary: oklch(0.24 0.045 268);
-  --secondary-foreground: oklch(0.96 0.01 250);
-  --muted: oklch(0.26 0.045 268);
-  --muted-foreground: oklch(0.76 0.03 255);
-  --accent: oklch(0.26 0.045 268);
-  --accent-foreground: oklch(0.96 0.01 250);
-  --destructive: oklch(0.72 0.19 30);
-  --border: oklch(0.85 0.1 220 / 14%);
-  --input: oklch(0.85 0.1 220 / 18%);
-  --ring: oklch(0.85 0.14 205);
-  --chart-1: oklch(0.879 0.169 91.605);
-  --chart-2: oklch(0.769 0.188 70.08);
-  --chart-3: oklch(0.666 0.179 58.318);
-  --chart-4: oklch(0.555 0.163 48.998);
-  --chart-5: oklch(0.473 0.137 46.201);
-  --sidebar: oklch(0.19 0.04 268);
-  --sidebar-foreground: oklch(0.96 0.01 250);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.986 0.002 67.8);
-  --sidebar-accent: oklch(0.26 0.045 268);
-  --sidebar-accent-foreground: oklch(0.96 0.01 250);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.85 0.14 205);
+  --background: #051f20;
+  --foreground: #daf1de;
+  --card: #0b2b26;
+  --card-foreground: #daf1de;
+  --popover: #0b2b26;
+  --popover-foreground: #daf1de;
+  --primary: #8eb69b;
+  --primary-foreground: #051f20;
+  --secondary: #163832;
+  --secondary-foreground: #daf1de;
+  --muted: #163832;
+  --muted-foreground: #8eb69b;
+  --accent: #163832;
+  --accent-foreground: #daf1de;
+  --destructive: oklch(0.72 0.17 27);
+  --border: rgb(142 182 155 / 0.16);
+  --input: rgb(142 182 155 / 0.2);
+  --ring: #8eb69b;
+  --chart-1: #daf1de;
+  --chart-2: #8eb69b;
+  --chart-3: #235347;
+  --chart-4: #163832;
+  --chart-5: #0b2b26;
+  --sidebar: #0b2b26;
+  --sidebar-foreground: #daf1de;
+  --sidebar-primary: #8eb69b;
+  --sidebar-primary-foreground: #051f20;
+  --sidebar-accent: #163832;
+  --sidebar-accent-foreground: #daf1de;
+  --sidebar-border: rgb(142 182 155 / 0.12);
+  --sidebar-ring: #8eb69b;
 }
 
 @layer base {
@@ -129,19 +139,19 @@
 }
 /* Neumorfismo (en oscuro: superficies azul marino con relieve suave) */
 :root {
-  --neu-bg: oklch(0.94 0.01 250);
-  --neu-shadow-dark: oklch(0.8 0.025 255);
-  --neu-shadow-light: oklch(1 0 0);
-  --neon: oklch(0.55 0.16 220);
-  --neon-2: oklch(0.62 0.2 40);
+  --neu-bg: #daf1de;
+  --neu-shadow-dark: #a8cbb2;
+  --neu-shadow-light: #f4fcf5;
+  --neon: #235347;
+  --neon-2: #163832;
 }
 
 .dark {
-  --neu-bg: oklch(0.2 0.042 268);
-  --neu-shadow-dark: oklch(0.12 0.03 268);
-  --neu-shadow-light: oklch(0.28 0.05 268);
-  --neon: oklch(0.86 0.15 205);
-  --neon-2: oklch(0.74 0.19 42);
+  --neu-bg: #0b2b26;
+  --neu-shadow-dark: #031314;
+  --neu-shadow-light: #163832;
+  --neon: #8eb69b;
+  --neon-2: #daf1de;
 }
 
 @utility bg-neu {
@@ -322,7 +332,7 @@
   }
   30%,
   70% {
-    transform: translateY(calc(10% * var(--power, 1))) scale(1.12, 0.8);
+    transform: scale(1.12, 0.8);
   }
   85% {
     transform: translateY(-4%) scale(0.96, 1.05);
@@ -415,7 +425,7 @@
   }
   40%,
   70% {
-    transform: translateY(8%) rotate(calc(16deg * var(--dir, 1))) scale(1, 0.94);
+    transform: rotate(calc(16deg * var(--dir, 1))) scale(1, 0.94);
   }
   100% {
     transform: none;
@@ -474,7 +484,7 @@
   }
   35%,
   80% {
-    transform: translateY(calc(12% * var(--power, 1))) scale(1.08, 0.78)
+    transform: scale(1.08, 0.78)
       rotate(calc(-6deg * var(--dir, 1)));
     filter: saturate(0.3) brightness(0.85);
   }
@@ -576,12 +586,50 @@
 @keyframes bf-sulk {
   0%,
   100% {
-    transform: translateY(7%) scale(1.03, 0.94)
+    transform: scale(1.03, 0.94)
       rotate(calc(-3deg * var(--dir, 1)));
   }
   50% {
-    transform: translateY(8%) scale(1.04, 0.92)
+    transform: scale(1.04, 0.92)
       rotate(calc(-4deg * var(--dir, 1)));
+  }
+}
+.bf-loop[data-loop="rant"] {
+  animation: bf-rant 0.32s ease-in-out infinite;
+}
+.bf-loop[data-loop="weep"] {
+  animation: bf-weep 0.6s ease-in-out infinite;
+}
+.bf-loop[data-loop="fidget"] {
+  animation: bf-fidget 0.5s ease-in-out infinite;
+}
+@keyframes bf-rant {
+  0%,
+  100% {
+    transform: translateX(0) rotate(0);
+  }
+  25% {
+    transform: translateX(calc(3% * var(--dir, 1))) rotate(calc(2deg * var(--dir, 1)))
+      scale(1.02, 0.98);
+  }
+  50% {
+    transform: translateX(-1%) rotate(-1deg);
+  }
+  75% {
+    transform: translateX(calc(2% * var(--dir, 1))) translateY(-2%);
+  }
+}
+@keyframes bf-weep {
+  50% {
+    transform: scale(1.01, 0.97);
+  }
+}
+@keyframes bf-fidget {
+  25% {
+    transform: translateX(-1.5%);
+  }
+  75% {
+    transform: translateX(1.5%);
   }
 }
 @keyframes bf-giddy {
@@ -669,8 +717,54 @@
   left: 0;
   pointer-events: auto;
   user-select: none;
-  /* La pantalla brilla un poco del color de los ojos */
-  filter: drop-shadow(0 0 2px color-mix(in oklab, var(--eye) 55%, transparent));
+}
+/* Pantalla: recortada con la forma del interior del aro (ver VISOR_WORLD en
+   bot-3d.tsx). Todo lo de la cara vive dentro, así nunca se sale de la cabeza. */
+.bf-screen {
+  position: absolute;
+  inset: 0;
+  clip-path: ellipse(41.7% 37.5% at 50% 50%);
+  background: radial-gradient(
+    ellipse 42% 38% at 50% 50%,
+    #0d0f14 60%,
+    #050608 100%
+  );
+}
+/* Brillo de cristal arriba a la izquierda, como el plástico del visor */
+.bf-glass {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 22% 10% at 34% 22%,
+      rgb(255 255 255 / 0.32),
+      transparent 70%
+    ),
+    radial-gradient(
+      ellipse 42% 38% at 50% 50%,
+      transparent 78%,
+      color-mix(in oklab, var(--holo) 40%, transparent) 100%
+    );
+  mix-blend-mode: screen;
+}
+/* Tinte del estado de ánimo: la pantalla se enrojece de rabia o se apaga de pena */
+.bf-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 42% 38% at 50% 50%,
+      transparent 35%,
+      rgb(255 40 20 / calc(var(--rage, 0) * 0.75)) 100%
+    ),
+    linear-gradient(
+      to bottom,
+      rgb(70 110 200 / calc(var(--gloom, 0) * 0.35)),
+      rgb(20 30 60 / calc(var(--gloom, 0) * 0.45))
+    );
+  transition: background 0.6s ease;
 }
 /* Cejas y boca de luz */
 .bf-marks {
@@ -691,6 +785,22 @@
 }
 [data-brows="angry"] .bf-brow-r {
   transform: translateY(6px) rotate(-20deg);
+}
+[data-brows="furious"] .bf-brow-l {
+  transform: translate(4px, 12px) rotate(32deg) scaleX(1.1);
+}
+[data-brows="furious"] .bf-brow-r {
+  transform: translate(-4px, 12px) rotate(-32deg) scaleX(1.1);
+}
+[data-brows="furious"] .bf-brow {
+  stroke: #ff5a3c;
+  stroke-width: 8;
+}
+[data-brows="worried"] .bf-brow-l {
+  transform: translate(4px, -6px) rotate(-26deg);
+}
+[data-brows="worried"] .bf-brow-r {
+  transform: translate(-4px, -6px) rotate(26deg);
 }
 [data-brows="sad"] .bf-brow-l {
   transform: translateY(2px) rotate(-16deg);
@@ -731,6 +841,122 @@
   stroke: #08090b;
   stroke-width: 1.3;
 }
+.bf-mouth .tongue {
+  fill: none;
+  stroke: #08090b;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+/* Bocas que se mueven solas */
+.bf-mouth-shout {
+  transform-box: fill-box;
+  transform-origin: 50% 20%;
+  animation: bf-mouth-shout 0.16s ease-in-out infinite alternate;
+}
+@keyframes bf-mouth-shout {
+  from {
+    transform: scale(1.05, 0.7);
+  }
+  to {
+    transform: scale(1, 1.08);
+  }
+}
+.bf-mouth-sob {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bf-mouth-sob 0.34s steps(2) infinite;
+}
+@keyframes bf-mouth-sob {
+  50% {
+    transform: translateX(1px) scale(0.92, 1.08);
+  }
+}
+.bf-mouth-laugh {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: bf-mouth-laugh 0.22s ease-in-out infinite alternate;
+}
+@keyframes bf-mouth-laugh {
+  from {
+    transform: scale(1, 0.75);
+  }
+}
+.bf-mouth-chatter {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bf-mouth-chatter 0.09s linear infinite alternate;
+}
+@keyframes bf-mouth-chatter {
+  from {
+    transform: translateX(-0.8px);
+  }
+  to {
+    transform: translateX(0.8px) scaleY(0.85);
+  }
+}
+/* Mientras dice su intervención con tono, la boca vocaliza */
+[data-talking] .bf-mouth-shape {
+  animation: bf-yap 0.2s ease-in-out infinite alternate;
+}
+@keyframes bf-yap {
+  from {
+    transform: scale(1, 0.55);
+  }
+  to {
+    transform: scale(1, 1);
+  }
+}
+
+/* Párpados de luz (del color de la cabeza): cierran los ojos por dentro con
+   ira y por fuera con pena. Escondidos arriba en reposo. */
+.bf-lid {
+  fill: #08090b;
+  transform-box: view-box;
+  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+  transform: translateY(-40px);
+}
+[data-lids="angry"] .bf-lid-l {
+  transform: translateY(14px) rotate(14deg);
+  transform-origin: 118px 90px;
+}
+[data-lids="angry"] .bf-lid-r {
+  transform: translateY(14px) rotate(-14deg);
+  transform-origin: 122px 90px;
+}
+[data-lids="furious"] .bf-lid-l {
+  transform: translateY(22px) rotate(22deg);
+  transform-origin: 118px 90px;
+}
+[data-lids="furious"] .bf-lid-r {
+  transform: translateY(22px) rotate(-22deg);
+  transform-origin: 122px 90px;
+}
+[data-lids="sad"] .bf-lid-l {
+  transform: translateY(12px) rotate(-16deg);
+  transform-origin: 56px 90px;
+}
+[data-lids="sad"] .bf-lid-r {
+  transform: translateY(12px) rotate(16deg);
+  transform-origin: 184px 90px;
+}
+
+/* Ríos de lágrimas que bajan por la pantalla al llorar */
+.bf-streams path {
+  stroke: #9fdcff;
+  stroke-dasharray: 18 14;
+  opacity: 0;
+  filter: drop-shadow(0 0 3px #7fd0ff);
+  transition: opacity 0.4s ease;
+}
+[data-streams] .bf-streams path {
+  opacity: 0.9;
+  animation: bf-stream 0.7s linear infinite;
+}
+@keyframes bf-stream {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
 .bf-mouth-shape {
   transform-box: fill-box;
   transform-origin: center;
@@ -761,26 +987,28 @@
 }
 
 /* Fallo visual (glitch) de la pantalla cuando está muy enfadado */
-[data-glitch] .bf-visor {
+/* Va en la pantalla, no en .bf-visor: el visor ya usa transform para colocarse
+   sobre la cabeza 3D y la animación lo sacaría de su sitio. */
+[data-glitch] .bf-screen {
   animation: bf-glitch 0.9s steps(1) infinite;
 }
 @keyframes bf-glitch {
   0%,
   100% {
     transform: none;
-    clip-path: none;
+    filter: none;
   }
   8% {
-    transform: translateX(-4px);
-    clip-path: inset(18% 0 52% 0);
+    transform: translateX(-3px);
+    filter: hue-rotate(-30deg) saturate(2);
   }
   12% {
-    transform: translateX(4px);
-    clip-path: inset(60% 0 12% 0);
+    transform: translateX(3px);
+    filter: brightness(1.6);
   }
   16% {
     transform: none;
-    clip-path: none;
+    filter: none;
   }
   54% {
     transform: translateX(3px) skewX(-4deg);
@@ -866,8 +1094,8 @@
 }
 
 .bf-vein {
-  top: 20%;
-  right: 17%;
+  top: 22%;
+  right: 24%;
   width: 13%;
 }
 .bf-vein path {
@@ -891,8 +1119,8 @@
 }
 
 .bf-sweat {
-  top: 18%;
-  right: 4%;
+  top: 28%;
+  right: 13%;
   width: 8%;
 }
 .bf-sweat path {
@@ -1003,17 +1231,23 @@
   .bf-tear,
   .bf-sparkle,
   .bf-mouth-talk,
-  [data-glitch] .bf-visor {
+  .bf-mouth-shout,
+  .bf-mouth-sob,
+  .bf-mouth-laugh,
+  .bf-mouth-chatter,
+  .bf-streams path,
+  [data-talking] .bf-mouth-shape,
+  [data-glitch] .bf-screen {
     animation: none !important;
   }
 }
 
 /* Foco de teclado bien visible en todos los controles (gana a outline-none de las utilidades) */
 :root {
-  --focus: oklch(0.55 0.2 250);
+  --focus: #235347;
 }
 .dark {
-  --focus: oklch(0.88 0.15 200);
+  --focus: #daf1de;
 }
 :where(button, select, input, a, [tabindex]):focus-visible {
   outline: 3px solid var(--focus);
@@ -1028,38 +1262,26 @@
 .hud-bg {
   background-color: var(--background);
   background-image:
-    radial-gradient(
-      60rem 40rem at 15% 10%,
-      oklch(0.45 0.18 270 / 0.3),
-      transparent 60%
-    ),
-    radial-gradient(
-      50rem 35rem at 90% 85%,
-      oklch(0.6 0.2 40 / 0.16),
-      transparent 60%
-    ),
-    linear-gradient(oklch(0.8 0.1 220 / 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, oklch(0.8 0.1 220 / 0.05) 1px, transparent 1px);
+    radial-gradient(60rem 40rem at 15% 10%, rgb(35 83 71 / 0.55), transparent 60%),
+    radial-gradient(50rem 35rem at 90% 85%, rgb(142 182 155 / 0.16), transparent 60%),
+    linear-gradient(rgb(142 182 155 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(142 182 155 / 0.05) 1px, transparent 1px);
   background-size:
     auto,
     auto,
     44px 44px,
     44px 44px;
 }
+/* En claro: degradado menta → verde como el de la paleta */
 :root:not(.dark) .hud-bg {
   background-image:
-    radial-gradient(
-      60rem 40rem at 15% 10%,
-      oklch(0.75 0.12 250 / 0.35),
-      transparent 60%
-    ),
-    radial-gradient(
-      50rem 35rem at 90% 85%,
-      oklch(0.85 0.1 50 / 0.3),
-      transparent 60%
-    ),
-    linear-gradient(oklch(0.5 0.05 250 / 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, oklch(0.5 0.05 250 / 0.06) 1px, transparent 1px);
+    linear-gradient(180deg, #daf1de 0%, #b7d8bf 45%, #235347 100%),
+    linear-gradient(rgb(5 31 32 / 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(5 31 32 / 0.05) 1px, transparent 1px);
+  background-size:
+    auto,
+    44px 44px,
+    44px 44px;
 }
 .hud-stars {
   pointer-events: none;
@@ -1070,13 +1292,13 @@
     radial-gradient(1px 1px at 68% 14%, oklch(1 0 0 / 0.5), transparent),
     radial-gradient(
       1.5px 1.5px at 84% 46%,
-      oklch(0.85 0.15 205 / 0.8),
+      rgb(142 182 155 / 0.8),
       transparent
     ),
     radial-gradient(1px 1px at 32% 78%, oklch(1 0 0 / 0.5), transparent),
     radial-gradient(
       1.5px 1.5px at 52% 62%,
-      oklch(0.75 0.19 42 / 0.7),
+      rgb(218 241 222 / 0.7),
       transparent
     ),
     radial-gradient(1px 1px at 6% 90%, oklch(1 0 0 / 0.5), transparent),
@@ -1098,7 +1320,7 @@
 /* Panel HUD: superficie neumórfica con borde de neón tenue y dos esquinas marcadas */
 .hud-panel {
   position: relative;
-  border: 1px solid oklch(0.85 0.12 210 / 0.16);
+  border: 1px solid rgb(142 182 155 / 0.2);
 }
 .hud-panel::before,
 .hud-panel::after {
@@ -1128,20 +1350,20 @@
 /* Texto con brillo de neón (solo en oscuro) */
 .dark .neon-text {
   text-shadow:
-    0 0 14px oklch(0.85 0.15 205 / 0.55),
-    0 0 2px oklch(0.85 0.15 205 / 0.6);
+    0 0 14px rgb(142 182 155 / 0.45),
+    0 0 2px rgb(218 241 222 / 0.5);
 }
 
 /* Botón de enviar: círculo con degradado de neón */
 .send-btn {
   background-image: linear-gradient(135deg, var(--neon), var(--neon-2));
-  color: oklch(0.15 0.04 268);
+  color: #051f20;
   box-shadow:
-    0 0 18px oklch(0.85 0.15 205 / 0.35),
-    0 0 4px oklch(0.75 0.19 42 / 0.4);
+    0 0 18px rgb(142 182 155 / 0.4),
+    0 0 4px rgb(218 241 222 / 0.4);
 }
 :root:not(.dark) .send-btn {
-  color: oklch(0.99 0 0);
+  color: #daf1de;
 }
 .send-btn:not(:disabled):hover {
   filter: brightness(1.1);
@@ -1179,6 +1401,857 @@
 @media (prefers-reduced-motion: reduce) {
   .hud-stars,
   .hud-scan {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Fondo de la página (components/backdrop.tsx)
+   Luces de los tres avatares, muy desenfocadas y lentas, y un velo que oscurece
+   los bordes: acompañan sin competir con la tarjeta de chat.
+   --------------------------------------------------------------------------- */
+.backdrop {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+.backdrop-video {
+  position: absolute;
+  inset: -5%;
+  width: 110%;
+  height: 110%;
+  object-fit: cover;
+  filter: blur(28px) saturate(1.2);
+  opacity: 0.45;
+}
+.aurora {
+  position: absolute;
+  width: 55vmax;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  filter: blur(90px);
+  opacity: 0.32;
+  will-change: transform;
+}
+.aurora-openai {
+  background: #235347;
+  top: -18vmax;
+  left: -14vmax;
+  animation: aurora-a 38s ease-in-out infinite alternate;
+}
+.aurora-deepseek {
+  background: #8eb69b;
+  top: 20%;
+  left: 30%;
+  width: 45vmax;
+  opacity: 0.26;
+  animation: aurora-b 46s ease-in-out infinite alternate;
+}
+.aurora-mistral {
+  background: #163832;
+  bottom: -20vmax;
+  right: -14vmax;
+  animation: aurora-c 42s ease-in-out infinite alternate;
+}
+:root:not(.dark) .aurora {
+  opacity: 0.22;
+}
+/* Velo: centro más tranquilo (detrás de la tarjeta) y bordes oscuros */
+.backdrop-veil {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in oklab, var(--background) 35%, transparent) 0%,
+    color-mix(in oklab, var(--background) 10%, transparent) 55%,
+    color-mix(in oklab, var(--background) 70%, transparent) 100%
+  );
+}
+@keyframes aurora-a {
+  to {
+    transform: translate(18vw, 14vh) scale(1.15);
+  }
+}
+@keyframes aurora-b {
+  to {
+    transform: translate(-22vw, -12vh) scale(0.85);
+  }
+}
+@keyframes aurora-c {
+  to {
+    transform: translate(-16vw, -18vh) scale(1.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aurora {
+    animation: none;
+  }
+  .backdrop-video {
+    display: none;
+  }
+}
+
+/* Indicador de ánimo bajo cada personaje */
+.bf-mood {
+  position: absolute;
+  left: 50%;
+  bottom: -0.35rem;
+  z-index: 5;
+  translate: -50% 0;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  color: #daf1de;
+  background: #051f20;
+  border: 1px solid color-mix(in oklab, var(--holo) 55%, transparent);
+  box-shadow: 0 0 10px color-mix(in oklab, var(--holo) 35%, transparent);
+  opacity: 0;
+  transform: translateY(4px) scale(0.9);
+  transition:
+    opacity 0.3s ease,
+    transform 0.3s ease,
+    background 0.3s ease;
+}
+.bf-mood:not([data-mood="calm"]) {
+  opacity: 1;
+  transform: none;
+}
+.bf-mood[data-mood="angry"] {
+  background: #3a0d08;
+  border-color: #ff6a3c;
+  color: #ffd2c2;
+}
+.bf-mood[data-mood="furious"] {
+  background: #c21d0e;
+  border-color: #ffb347;
+  color: #fff;
+  box-shadow: 0 0 16px #ff3b2f;
+  animation: bf-mood-shake 0.25s linear infinite;
+}
+.bf-mood[data-mood="sad"] {
+  background: #13203d;
+  border-color: #7ea6ff;
+  color: #cfe0ff;
+}
+.bf-mood[data-mood="crying"] {
+  background: #2b4c94;
+  border-color: #bfe8ff;
+  color: #fff;
+}
+.bf-mood[data-mood="happy"] {
+  background: #3a2f05;
+  border-color: #ffd84d;
+  color: #fff1b8;
+}
+.bf-mood[data-mood="nervous"] {
+  background: #13303a;
+  border-color: #9fdcff;
+  color: #dff4ff;
+}
+@keyframes bf-mood-shake {
+  25% {
+    transform: translateX(-1.5px) rotate(-2deg);
+  }
+  75% {
+    transform: translateX(1.5px) rotate(2deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bf-mood {
+    animation: none !important;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Escenario (components/debate.tsx)
+   Un plató oscuro y brillante, como el cristal negro de los visores BoopFace:
+   foco de color sobre cada personaje (se enciende el de quien habla), suelo
+   con reflejo y peanas de luz. Igual en claro y en oscuro, para que los ojos
+   de luz de los personajes destaquen siempre.
+   --------------------------------------------------------------------------- */
+.stage {
+  position: relative;
+  flex-shrink: 0;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  padding: 0.85rem 0.75rem 1rem;
+  color: #daf1de;
+  background:
+    radial-gradient(120% 70% at 50% 0%, #235347 0%, transparent 70%),
+    linear-gradient(180deg, #163832 0%, #0b2b26 55%, #051f20 100%);
+  border: 1px solid rgb(142 182 155 / 0.18);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    inset 0 -30px 60px rgb(0 0 0 / 0.45),
+    0 18px 40px -18px rgb(8 10 20 / 0.55);
+  /* El texto apagado del escenario es claro también en el tema claro */
+  --muted-foreground: #8eb69b;
+  --foreground: #daf1de;
+  --background: #051f20;
+  --openai: oklch(0.86 0.15 178);
+  --mistral: oklch(0.76 0.18 48);
+  --deepseek: oklch(0.76 0.16 262);
+}
+@media (min-width: 640px) {
+  .stage {
+    padding: 1rem 1.25rem 1.25rem;
+  }
+}
+.stage-title {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.25rem;
+  font-family: var(--font-display);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  color: rgb(218 241 222 / 0.65);
+}
+/* Pilotito de "grabando" */
+.stage-rec {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff3b2f;
+  box-shadow: 0 0 8px #ff3b2f;
+  animation: stage-rec 1.6s ease-in-out infinite;
+}
+@keyframes stage-rec {
+  50% {
+    opacity: 0.25;
+  }
+}
+/* Focos: cono de luz desde arriba */
+.stage-spot {
+  position: absolute;
+  top: -10%;
+  z-index: -1;
+  width: 42%;
+  height: 105%;
+  pointer-events: none;
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    transparent 160deg,
+    var(--c) 180deg,
+    transparent 200deg
+  );
+  filter: blur(18px);
+  opacity: 0.16;
+  transition: opacity 0.6s ease;
+}
+.stage-spot[data-on] {
+  opacity: 0.5;
+}
+.stage-spot-openai {
+  --c: var(--openai);
+  left: 0;
+}
+.stage-spot-ollama {
+  --c: var(--deepseek);
+  left: 29%;
+}
+.stage-spot-mistral {
+  --c: var(--mistral);
+  right: 0;
+}
+@media (max-width: 639px) {
+  .stage-spot-ollama {
+    top: -25%;
+  }
+}
+/* Suelo con reflejo y rejilla en perspectiva */
+.stage-floor {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: -1;
+  height: 46%;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 40% at 50% 0%, rgb(255 255 255 / 0.06), transparent 70%),
+    repeating-linear-gradient(
+      90deg,
+      rgb(142 182 155 / 0.09) 0 1px,
+      transparent 1px 36px
+    );
+  mask-image: linear-gradient(to bottom, black, transparent);
+  transform: perspective(300px) rotateX(38deg);
+  transform-origin: top;
+}
+
+/* Peana de luz bajo cada personaje */
+.podium {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding-bottom: 0.5rem;
+}
+.podium::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  z-index: -1;
+  width: 120%;
+  height: 18px;
+  translate: -50% 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in oklab, var(--c) 70%, transparent),
+    color-mix(in oklab, var(--c) 18%, transparent) 60%,
+    transparent
+  );
+  opacity: 0.45;
+  transition:
+    opacity 0.5s ease,
+    transform 0.5s ease;
+}
+.podium[data-on]::after {
+  opacity: 1;
+  transform: scaleX(1.15);
+}
+[data-provider="openai"] {
+  --c: var(--openai);
+}
+[data-provider="mistral"] {
+  --c: var(--mistral);
+}
+[data-provider="ollama"] {
+  --c: var(--deepseek);
+}
+
+/* Tarjeta de cada asiento: cristal oscuro con el borde del color de su IA */
+.seat-card {
+  position: relative;
+  display: block;
+  border-radius: 1.1rem;
+  background: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.02));
+  border: 1px solid rgb(255 255 255 / 0.09);
+  border-bottom: 3px solid color-mix(in oklab, var(--c) 70%, transparent);
+  backdrop-filter: blur(6px);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  transition:
+    box-shadow 0.4s ease,
+    border-color 0.4s ease;
+}
+.seat-card[data-on] {
+  border-color: color-mix(in oklab, var(--c) 55%, transparent);
+  border-bottom-color: var(--c);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.1),
+    0 0 22px -4px color-mix(in oklab, var(--c) 60%, transparent);
+}
+.seat-select {
+  color: #daf1de;
+  background: rgb(5 31 32 / 0.55);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.seat-select option {
+  color: #051f20;
+  background: #daf1de;
+}
+
+/* ---------------------------------------------------------------------------
+   Burbuja de diálogo de cada intervención
+   Sale de su personaje (la cola apunta a la izquierda, al centro o a la
+   derecha) y se tiñe según el tono con el que habla.
+   --------------------------------------------------------------------------- */
+.bubble {
+  --tail: 2.25rem;
+  position: relative;
+  margin-top: 0.6rem;
+  border-radius: 1.4rem;
+  padding: 0.85rem 1.1rem 1rem;
+  font-size: 0.925rem;
+  line-height: 1.6;
+  background: var(--neu-bg);
+  border: 1px solid color-mix(in oklab, var(--c) 35%, transparent);
+  box-shadow:
+    6px 6px 14px var(--neu-shadow-dark),
+    -6px -6px 14px var(--neu-shadow-light),
+    inset 0 0 0 1px rgb(255 255 255 / 0.03);
+}
+@media (min-width: 640px) {
+  .bubble {
+    padding: 1rem 1.4rem 1.15rem;
+  }
+  .bubble[data-provider="openai"] {
+    margin-right: 2.5rem;
+  }
+  .bubble[data-provider="mistral"] {
+    margin-left: 2.5rem;
+  }
+  .bubble[data-provider="ollama"] {
+    margin-inline: 1.25rem;
+  }
+}
+/* Cola de la burbuja */
+.bubble::before {
+  content: "";
+  position: absolute;
+  top: -9px;
+  width: 16px;
+  height: 16px;
+  rotate: 45deg;
+  background: var(--neu-bg);
+  border-top: 1px solid color-mix(in oklab, var(--c) 35%, transparent);
+  border-left: 1px solid color-mix(in oklab, var(--c) 35%, transparent);
+}
+.bubble[data-provider="openai"]::before {
+  left: var(--tail);
+}
+.bubble[data-provider="mistral"]::before {
+  right: var(--tail);
+}
+.bubble[data-provider="ollama"]::before {
+  left: calc(50% - 8px);
+}
+/* Franja de color del que habla */
+.bubble::after {
+  content: "";
+  position: absolute;
+  inset: 0.9rem auto 0.9rem 0;
+  width: 4px;
+  border-radius: 0 4px 4px 0;
+  background: var(--c);
+  box-shadow: 0 0 10px var(--c);
+}
+.bubble[data-provider="mistral"]::after {
+  inset: 0.9rem 0 0.9rem auto;
+  border-radius: 4px 0 0 4px;
+}
+.bubble[data-provider="ollama"]::after {
+  inset: auto 25% 0 25%;
+  width: auto;
+  height: 3px;
+  border-radius: 4px 4px 0 0;
+}
+
+.chip {
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--neu-bg);
+  box-shadow:
+    inset 2px 2px 4px var(--neu-shadow-dark),
+    inset -2px -2px 4px var(--neu-shadow-light);
+}
+.chip-expr {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+.tone-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #fff;
+}
+.tone-chip[data-tone="angry"] {
+  background: #d9480f;
+}
+.tone-chip[data-tone="furious"] {
+  background: linear-gradient(90deg, #c21d0e, #ff6a2c);
+  box-shadow: 0 0 12px rgb(255 59 47 / 0.6);
+}
+.tone-chip[data-tone="sad"] {
+  background: #4a68b0;
+}
+.tone-chip[data-tone="crying"] {
+  background: linear-gradient(90deg, #2b4c94, #5aa8e8);
+}
+.tone-chip[data-tone="happy"] {
+  background: #c48a00;
+}
+.tone-chip[data-tone="nervous"] {
+  background: #2f8aa8;
+}
+
+/* ---- Tono de la burbuja */
+.bubble[data-tone="angry"] {
+  border-color: rgb(235 90 40 / 0.6);
+  box-shadow:
+    6px 6px 14px var(--neu-shadow-dark),
+    -6px -6px 14px var(--neu-shadow-light),
+    0 0 18px -4px rgb(255 90 40 / 0.5);
+}
+.bubble[data-tone="furious"] {
+  border: 1.5px solid #ff3b2f;
+  background:
+    radial-gradient(120% 140% at 50% 0%, rgb(255 59 47 / 0.12), transparent 60%),
+    var(--neu-bg);
+  box-shadow:
+    6px 6px 14px var(--neu-shadow-dark),
+    -6px -6px 14px var(--neu-shadow-light),
+    0 0 26px -2px rgb(255 59 47 / 0.6);
+  animation:
+    rise-in 0.35s ease-out both,
+    bubble-furious 0.5s 0.35s ease-in-out 2,
+    bubble-heat 1.4s 1.35s ease-in-out infinite alternate;
+}
+.bubble[data-tone="furious"]::before {
+  border-color: #ff3b2f;
+}
+.bubble[data-tone="furious"] .bubble-text {
+  font-weight: 600;
+}
+.bubble[data-tone="sad"],
+.bubble[data-tone="crying"] {
+  border-color: rgb(110 150 230 / 0.55);
+  background:
+    linear-gradient(180deg, rgb(90 130 220 / 0.1), transparent 70%),
+    var(--neu-bg);
+}
+.bubble[data-tone="sad"] .bubble-text,
+.bubble[data-tone="crying"] .bubble-text {
+  font-style: italic;
+  color: color-mix(in oklab, var(--foreground) 82%, #4a68b0);
+}
+.bubble[data-tone="crying"] {
+  animation:
+    rise-in 0.6s ease-out both,
+    bubble-sob 0.7s 0.6s ease-in-out 3;
+}
+.bubble[data-tone="happy"] {
+  border-color: rgb(230 180 30 / 0.6);
+  background:
+    radial-gradient(100% 120% at 50% 0%, rgb(255 216 77 / 0.12), transparent 60%),
+    var(--neu-bg);
+}
+.bubble[data-tone="nervous"] {
+  border-style: dashed;
+  border-color: rgb(80 170 210 / 0.6);
+  animation:
+    rise-in 0.35s ease-out both,
+    bubble-nervous 0.12s 0.35s linear 8;
+}
+@keyframes bubble-furious {
+  20% {
+    transform: translateX(-5px) rotate(-0.6deg);
+  }
+  40% {
+    transform: translateX(5px) rotate(0.6deg);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(3px);
+  }
+}
+@keyframes bubble-heat {
+  to {
+    box-shadow:
+      6px 6px 14px var(--neu-shadow-dark),
+      -6px -6px 14px var(--neu-shadow-light),
+      0 0 34px 2px rgb(255 59 47 / 0.7);
+  }
+}
+@keyframes bubble-sob {
+  50% {
+    transform: translateY(3px);
+  }
+}
+@keyframes bubble-nervous {
+  50% {
+    transform: translateX(1.5px);
+  }
+}
+
+/* Puntos de la línea de turnos: anillo del color del tono */
+.step-dot[data-tone="angry"] {
+  box-shadow: 0 0 0 2px #e8590c;
+}
+.step-dot[data-tone="furious"] {
+  box-shadow:
+    0 0 0 2px #ff3b2f,
+    0 0 10px #ff3b2f;
+}
+.step-dot[data-tone="sad"],
+.step-dot[data-tone="crying"] {
+  box-shadow: 0 0 0 2px #5b7fd0;
+}
+.step-dot[data-tone="happy"] {
+  box-shadow: 0 0 0 2px #e0a800;
+}
+.step-dot[data-tone="nervous"] {
+  box-shadow: 0 0 0 2px #3fa7c9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-rec,
+  .bubble {
+    animation: none !important;
+  }
+}
+
+/* Barras de desplazamiento con los colores de la paleta */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--pal-4) 70%, transparent) transparent;
+}
+.dark * {
+  scrollbar-color: color-mix(in oklab, var(--pal-5) 45%, transparent) transparent;
+}
+
+/* ---------------------------------------------------------------------------
+   Plató del debate (StageSet en components/debate.tsx)
+   Focos, pantallas de fondo, atriles con el nombre de cada IA y pantalla curva.
+   Siempre en tonos de estudio oscuro para que los personajes destaquen.
+   --------------------------------------------------------------------------- */
+.debate-set {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 1.75rem;
+  padding: 0.85rem 0.6rem 0.9rem;
+  color: #e8ecf5;
+  background:
+    radial-gradient(80% 45% at 50% 30%, rgb(120 70 40 / 0.35), transparent 70%),
+    linear-gradient(180deg, #11131c 0%, #0b0c13 55%, #07080c 100%);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.06),
+    inset 0 -30px 60px rgb(0 0 0 / 0.45);
+}
+.debate-set [data-provider="openai"] {
+  --c: var(--openai);
+}
+.debate-set [data-provider="mistral"] {
+  --c: var(--mistral);
+}
+.debate-set [data-provider="ollama"] {
+  --c: var(--deepseek);
+}
+
+/* Estructura de focos */
+.set-truss {
+  position: absolute;
+  top: 0;
+  left: 5%;
+  right: 5%;
+  z-index: -1;
+  display: flex;
+  justify-content: space-around;
+  height: 12px;
+  border-bottom: 2px solid #2c3140;
+  background: repeating-linear-gradient(
+    60deg,
+    transparent 0 6px,
+    #2c3140 6px 7px
+  );
+}
+.set-truss i {
+  position: relative;
+  top: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 8px 2px rgb(255 255 255 / 0.8),
+    0 0 24px 6px rgb(255 240 220 / 0.25);
+}
+
+/* Pantallas de fondo con un dibujo de chevrones */
+.set-screens {
+  position: absolute;
+  top: 2.2rem;
+  left: 3%;
+  right: 3%;
+  height: 56%;
+  z-index: -1;
+  display: grid;
+  grid-template-columns: 1fr 0.9fr 1fr;
+  gap: 7%;
+}
+.set-screens span {
+  border-radius: 4px;
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgb(255 255 255 / 0.07) 0 6px,
+      transparent 6px 14px
+    ),
+    repeating-linear-gradient(
+      45deg,
+      rgb(255 255 255 / 0.07) 0 6px,
+      transparent 6px 14px
+    ),
+    linear-gradient(180deg, #8d94a6, #5d6476);
+  opacity: 0.55;
+  box-shadow: 0 0 30px rgb(180 190 220 / 0.12);
+}
+.set-screens span:nth-child(2) {
+  margin-top: 12%;
+}
+
+/* Fila de atriles */
+.set-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+.set-pos {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+/* La tarima del centro (moderadora) es más baja, como en un plató */
+.set-pos[data-center] .set-podium {
+  height: 2.9rem;
+}
+
+/* Foco de color sobre quien habla */
+.set-spot {
+  position: absolute;
+  top: -3.5rem;
+  left: 50%;
+  z-index: -1;
+  width: 160%;
+  height: 140%;
+  translate: -50% 0;
+  pointer-events: none;
+  background: conic-gradient(
+    from 180deg at 50% 0%,
+    transparent 160deg,
+    var(--c) 180deg,
+    transparent 200deg
+  );
+  filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.set-pos[data-on] .set-spot {
+  opacity: 0.45;
+}
+
+.set-avatar {
+  position: relative;
+  z-index: 1;
+}
+
+/* Tarima: superficie clara arriba (donde apoyan los pies), frente con
+   franjas oscuras y una placa con el nombre. Nada tapa el cuerpo del personaje. */
+.set-podium {
+  position: relative;
+  z-index: 0;
+  width: 92%;
+  height: 3.3rem;
+  margin-top: -2px;
+  border-radius: 3px;
+  background:
+    linear-gradient(180deg, #f2f4f8 0 0.4rem, #b9bfcc 0.4rem 0.55rem, transparent 0.55rem),
+    repeating-linear-gradient(
+      180deg,
+      #1a1d27 0 0.42rem,
+      #e7eaf0 0.42rem 0.55rem
+    );
+  box-shadow: 0 8px 14px rgb(0 0 0 / 0.45);
+  transition: filter 0.4s ease;
+}
+.set-pos[data-on] .set-podium {
+  filter: drop-shadow(0 0 8px var(--c));
+}
+.set-plate {
+  position: absolute;
+  top: 0.75rem;
+  left: 8%;
+  right: 8%;
+  display: block;
+  padding: 0.15rem 0.2rem 0.2rem;
+  border-bottom: 3px solid var(--c);
+  background: #f4f6fa;
+  text-align: center;
+  line-height: 1.15;
+}
+.set-plate-name {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in oklab, var(--c) 70%, #0b0c13);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-plate-role {
+  display: block;
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #1a1d27;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-badge {
+  min-height: 1.1rem;
+  margin-top: 0.25rem;
+}
+
+/* Pantalla curva delante del escenario con un rótulo que pasa */
+.set-led {
+  position: relative;
+  z-index: 4;
+  overflow: hidden;
+  margin: 0.4rem 2% 0;
+  height: 1.5rem;
+  border-radius: 0 0 50% 50% / 0 0 70% 70%;
+  background:
+    radial-gradient(circle, rgb(255 255 255 / 0.14) 1px, transparent 1.4px) 0 0 /
+      4px 4px,
+    linear-gradient(180deg, #b9c0ce, #8890a2);
+  box-shadow: 0 6px 14px rgb(0 0 0 / 0.4);
+}
+.set-led span {
+  position: absolute;
+  top: 0.18rem;
+  left: 0;
+  white-space: nowrap;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgb(255 255 255 / 0.85);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.35);
+  animation: set-led 26s linear infinite;
+}
+@keyframes set-led {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-led span {
     animation: none;
   }
 }

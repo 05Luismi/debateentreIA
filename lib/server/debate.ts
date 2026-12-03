@@ -9,7 +9,9 @@ import {
   buildTurnMessages,
   makeTurn,
   parseSynthesis,
+  parseTurnOutput,
   tidyReply,
+  toWireTurn,
   type DebateConfig,
 } from "@/lib/debate"
 import {
@@ -21,21 +23,22 @@ import {
   roundAt,
   speakerAt,
   type DebateState,
-  type DebateTurn,
   type Moderation,
+  type WireTurn,
 } from "@/lib/profiles"
 import {
   CONFIG,
   ProviderError,
   chatCompletion,
   checkOllama,
+  log,
   ollamaJson,
 } from "@/lib/server/providers"
 
 export class DebateRunError extends Error {
   constructor(
     readonly failure: ProviderError,
-    readonly turns: DebateTurn[]
+    readonly turns: WireTurn[]
   ) {
     super(failure.message)
   }
@@ -57,10 +60,16 @@ export async function synthesize(
     })
     const parsed = parseSynthesis(text)
     if (parsed) {
+      const { expresionValida, ...rest } = parsed
+      log(
+        requestId,
+        `conclusión de deepseek · expresion ${rest.expresion}${expresionValida ? "" : " (falta o no está en el catálogo → idle)"}`
+      )
       return {
         provider: MEDIATOR,
+        modelo: "deepseek",
         speaker: `${MEDIATOR_NAME} · ${PROVIDER_LABEL[MEDIATOR]}`,
-        ...parsed,
+        ...rest,
       }
     }
   }
@@ -77,6 +86,7 @@ export async function runDebate(
   signal?: AbortSignal
 ) {
   const state: DebateState = { ...cfg, turns: [] }
+  const wire: WireTurn[] = []
 
   try {
     // Si Ollama no está, se avisa antes de gastar llamadas a las APIs de pago.
@@ -92,11 +102,23 @@ export async function runDebate(
           detail: `ronda ${roundAt(index)} · perfil ${cfg.profiles[provider]}`,
           signal,
           maxTokens: REPLY_MAX_TOKENS,
+          json: true,
         }
       )
-      state.turns.push(
-        makeTurn(index, cfg.profiles, tidyReply(text, PROVIDER_LABEL[provider]))
+      // Texto y expresión los genera el modelo; la expresión se valida contra el catálogo.
+      const out = parseTurnOutput(text)
+      const turn = makeTurn(
+        index,
+        cfg.profiles,
+        tidyReply(out.texto, PROVIDER_LABEL[provider]),
+        out.expresion
       )
+      log(
+        requestId,
+        `turno ${index + 1} · ${provider} · expresion ${out.expresion}${out.valid ? "" : " (falta o no está en el catálogo → idle)"}`
+      )
+      state.turns.push(turn)
+      wire.push(toWireTurn(turn, out.valid))
     }
 
     const moderation = await synthesize(state, requestId, signal)
@@ -117,11 +139,11 @@ export async function runDebate(
           model: CONFIG.ollama.model,
         },
       ],
-      turns: state.turns,
+      turns: wire,
       moderation,
     }
   } catch (e) {
-    if (e instanceof ProviderError) throw new DebateRunError(e, state.turns)
+    if (e instanceof ProviderError) throw new DebateRunError(e, wire)
     throw e
   }
 }

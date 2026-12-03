@@ -22,10 +22,16 @@ import { Environment, Lightformer, RoundedBox } from "@react-three/drei"
 import type { BoopFaceAction } from "boopface"
 
 import { VISOR_PX } from "@/components/head-parts"
+import type { Expression } from "@/lib/expressions"
 import type { Provider } from "@/lib/profiles"
 
-/** Ancho del visor BoopFace en unidades 3D (la cabeza mide 2). */
-const VISOR_WORLD = 1.6
+/**
+ * Ancho del visor BoopFace en unidades 3D (la cabeza mide 2). La pantalla se
+ * recorta en CSS con una elipse del 41,7 % × 37,5 % (ver .bf-screen), así que
+ * su borde coincide con el interior del aro (radio 0,575 × 0,52) y la cara no
+ * se sale de la cabeza.
+ */
+const VISOR_WORLD = 1.38
 /** Altura del centro del encuadre (el personaje va de 0 a ~3,3). */
 const FRAME_Y = 1.72
 const FOV = 20
@@ -38,7 +44,22 @@ export type Feelings = {
 }
 
 export type LiveLoop =
-  "idle" | "talk" | "think" | "listen" | "seethe" | "sulk" | "giddy"
+  | "idle"
+  | "talk"
+  | "think"
+  | "listen"
+  | "seethe"
+  | "sulk"
+  | "giddy"
+  /** Habla con rabia: brazos que golpean el aire, cuerpo hacia delante. */
+  | "rant"
+  /** Habla llorando: cabeza gacha, manos a la cara, hombros que tiemblan. */
+  | "weep"
+  /** Habla con nervios: se frota las manos y mira a los lados. */
+  | "fidget"
+
+/** Gesto de cuerpo: una expresión de BoopFace o una emoción fuerte del catálogo. */
+export type BodyAction = BoopFaceAction | Expression
 
 /** Estado vivo que lee la escena en cada fotograma. */
 export type BotLive = {
@@ -47,7 +68,7 @@ export type BotLive = {
   feelings: Feelings
   loop: LiveLoop
   /** Gesto de cuerpo en curso (brazos, orejas, cola). */
-  gesture: { action: BoopFaceAction; power: number; start: number } | null
+  gesture: { action: BodyAction; power: number; start: number } | null
   /** Nivel de voz 0…1 mientras habla. */
   voice: number
   /** Hacia dónde mira (−1…1). */
@@ -170,7 +191,16 @@ const ZERO: Pose = {
 const KEYS = Object.keys(ZERO) as (keyof Pose)[]
 
 /** Duración de cada gesto de cuerpo (s). */
-const GESTURE_S: Partial<Record<BoopFaceAction, number>> = {
+const GESTURE_S: Partial<Record<BodyAction, number>> = {
+  furious: 3.2,
+  shout: 2.4,
+  frustrated: 2.8,
+  irritated: 2.2,
+  cry: 3.6,
+  sad: 3,
+  disappointed: 2.8,
+  nervous: 2.6,
+  laugh: 2.6,
   bow: 2.2,
   wink: 1.6,
   love: 2.4,
@@ -178,6 +208,14 @@ const GESTURE_S: Partial<Record<BoopFaceAction, number>> = {
   dizzy: 2.2,
   think: 2.6,
   ponder: 2.6,
+  bored: 3,
+  sleep: 4,
+  wake: 2.2,
+  input: 2.6,
+  "waiting-spin": 2.6,
+  "waiting-wrap": 2.6,
+  "waiting-wave": 2.6,
+  random: 2,
 }
 
 /** Sube rápido, aguanta y baja suave (0…1). */
@@ -194,7 +232,7 @@ function envelope(p: number): number {
  */
 function applyGesture(
   p: Pose,
-  action: BoopFaceAction,
+  action: BodyAction,
   power: number,
   t: number,
   e: number,
@@ -330,7 +368,280 @@ function applyGesture(
       p.armROut += 0.7 * e - osc(8, 0.3)
       p.earDroop += 0.6 * e
       break
+    case "bored":
+      // Brazos caídos, cabeza ladeada y balanceo lento.
+      p.armLOut -= 0.12 * e
+      p.armROut -= 0.12 * e
+      p.headZ += 0.22 * e
+      p.headX += 0.12 * e
+      p.bodyZ += Math.sin(t * 1.5) * 0.05 * e
+      p.earDroop += 0.4 * e
+      p.tailWag -= 0.2 * e
+      break
+    case "sleep":
+      // Se duerme: cabeza abajo, orejas caídas, respiración lenta.
+      p.headX += 0.42 * e + Math.sin(t * 1.6) * 0.03
+      p.bodyX += 0.1 * e
+      p.armLOut -= 0.15 * e
+      p.armROut -= 0.15 * e
+      p.earDroop += 1.1 * e
+      p.tailUp -= 0.6 * e
+      p.glow -= 0.5 * e
+      break
+    case "wake":
+      // Se despereza: brazos arriba y orejas tiesas.
+      p.armLOut += 2.6 * e
+      p.armROut += 2.6 * e
+      p.headX -= 0.18 * e
+      p.earBack -= 0.5 * e
+      p.lift += 0.04 * e
+      p.glow += 0.5 * e
+      break
+    case "input":
+      // Teclea: los dos brazos al frente.
+      p.armLFwd += 1.25 * e + osc(18, 0.12)
+      p.armRFwd += 1.25 * e - osc(18, 0.12)
+      p.armLOut -= 0.3 * e
+      p.armROut -= 0.3 * e
+      p.headX += 0.16 * e
+      break
+    case "waiting-spin":
+      p.headY += osc(3.2, 0.35)
+      p.headX -= 0.08 * e
+      break
+    case "waiting-wrap":
+      p.headZ += osc(2.6, 0.2)
+      p.bodyY += osc(2.6, 0.15)
+      break
+    case "waiting-wave":
+      p.headX += osc(4, 0.12)
+      p.armLOut += 0.4 * e + osc(4, 0.25)
+      p.armROut += 0.4 * e - osc(4, 0.25)
+      break
+    case "random":
+      p.headY += osc(14, 0.4)
+      p.headZ += osc(9, 0.15)
+      p.tailWag += 0.8 * e
+      p.glow += 0.6 * e
+      break
+    // ---- Emociones fuertes
+    case "irritated":
+      // Brazos en jarras, golpecito con el pie y orejas atrás.
+      p.armLOut += 0.7 * e
+      p.armROut += 0.7 * e
+      p.armLFwd -= 0.3 * e
+      p.armRFwd -= 0.3 * e
+      p.headY += osc(5, 0.12)
+      p.earBack += 0.8 * e
+      p.tailWag += osc(9, 0.3)
+      p.glow += 0.4 * e
+      break
+    case "frustrated":
+      // Manos a la cabeza.
+      p.armLOut += 1.9 * e
+      p.armROut += 1.9 * e
+      p.armLFwd += 1.0 * e
+      p.armRFwd += 1.0 * e
+      p.headX += 0.12 * e + osc(6, 0.05)
+      p.headY += osc(7, 0.18)
+      p.earBack += 0.9 * e
+      p.tailPuff += 0.3 * k
+      break
+    case "shout":
+      // Se inclina hacia el rival y abre los brazos gritando.
+      p.bodyX += 0.22 * k
+      p.headX -= 0.12 * e
+      p.armLOut += 1.0 * e + osc(16, 0.2)
+      p.armROut += 1.0 * e - osc(16, 0.2)
+      p.armLFwd += 0.6 * e
+      p.armRFwd += 0.6 * e
+      p.earBack += 1.2 * e
+      p.tailPuff += 0.5 * k
+      p.tailUp += 0.6 * e
+      p.lift += Math.abs(Math.sin(t * 16)) * 0.03 * k
+      p.glow += 1.1 * e
+      break
+    case "furious":
+      // Puños arriba que golpean el aire, todo el cuerpo temblando.
+      p[out] += 2.3 * e
+      p[fwd] += 0.5 * e + Math.max(0, Math.sin(t * 9)) * 0.9 * k
+      p[w === "R" ? "armLFwd" : "armRFwd"] += 0.7 * e + osc(30, 0.15)
+      p.bodyX += 0.2 * k + osc(32, 0.03)
+      p.bodyZ += osc(34, 0.04)
+      p.headX += 0.1 * e
+      p.headZ += osc(30, 0.05)
+      p.earBack += 1.4 * e
+      p.tailPuff += 0.8 * k
+      p.tailUp += 0.8 * e
+      p.glow += 1.6 * e
+      break
+    case "disappointed":
+      // Suspira: hombros abajo, cabeza que niega despacio.
+      p.armLOut -= 0.15 * e
+      p.armROut -= 0.15 * e
+      p.headX += 0.25 * e
+      p.headY += osc(2.2, 0.22)
+      p.lift -= 0.03 * e
+      p.earDroop += 0.7 * e
+      p.tailUp -= 0.5 * e
+      p.glow -= 0.3 * e
+      break
+    case "sad":
+      p.armLOut -= 0.2 * e
+      p.armROut -= 0.2 * e
+      p.armLFwd += 0.25 * e
+      p.armRFwd += 0.25 * e
+      p.headX += 0.42 * e
+      p.headZ += 0.12 * e
+      p.bodyX += 0.1 * e
+      p.earDroop += 1.2 * e
+      p.tailUp -= 0.9 * e
+      p.tailWag -= 0.3 * e
+      p.glow -= 0.5 * e
+      break
+    case "cry":
+      // Se tapa la cara y le tiemblan los hombros.
+      p.armLFwd += 2.2 * e
+      p.armRFwd += 2.2 * e
+      p.armLOut -= 0.55 * e
+      p.armROut -= 0.55 * e
+      p.headX += 0.3 * e
+      p.bodyX += 0.12 * e
+      p.lift += Math.abs(Math.sin(t * 11)) * 0.02 * k
+      p.headZ += osc(11, 0.04)
+      p.earDroop += 1.3 * e
+      p.tailUp -= 1.0 * e
+      p.glow -= 0.4 * e
+      break
+    case "nervous":
+      // Se frota las manos y mira a los lados.
+      p.armLFwd += 1.0 * e + osc(14, 0.15)
+      p.armRFwd += 1.0 * e - osc(14, 0.15)
+      p.armLOut -= 0.45 * e
+      p.armROut -= 0.45 * e
+      p.headY += Math.sin(t * 3.4) * 0.3 * e
+      p.headX += 0.06 * e
+      p.earBack += 0.5 * e
+      p.tailUp -= 0.3 * e
+      p.tailWag += osc(12, 0.4)
+      break
+    case "laugh":
+      // Se ríe a carcajadas: se dobla y se agarra la barriga.
+      p.armLFwd += 0.9 * e
+      p.armRFwd += 0.9 * e
+      p.armLOut -= 0.2 * e
+      p.armROut -= 0.2 * e
+      p.headX -= 0.2 * e + osc(13, 0.08)
+      p.bodyX += Math.abs(Math.sin(t * 6.5)) * 0.12 * k
+      p.lift += Math.abs(Math.sin(t * 13)) * 0.04 * k
+      p.earBack -= 0.4 * e
+      p.tailWag += 1.0 * e
+      p.glow += 0.7 * e
+      break
     default:
+      break
+  }
+}
+
+// ------------------------------------------------------------------ gestos al hablar
+
+/**
+ * Gestos de manos mientras habla. Cada pocos segundos cambia a otro, y la mano
+ * "cercana" (la del lado del rival) marca el ritmo de la voz.
+ */
+type Speech =
+  | "open" // abre las dos manos para explicar
+  | "point" // señala al rival
+  | "count" // junta las manos delante, como contando
+  | "raise" // levanta la mano para remarcar una idea
+  | "chop" // corta el aire en cada golpe de voz
+  | "shrug" // se encoge de hombros con las palmas arriba
+  | "weigh" // sopesa: una mano arriba, otra abajo
+  | "fist" // agita el puño (enfado)
+  | "chest" // manos al pecho (pena, sinceridad)
+
+/** Repertorio de gestos según cómo esté hablando. */
+const SPEECH_SET: Record<"talk" | "rant" | "giddy" | "weep", Speech[]> = {
+  talk: ["open", "point", "count", "raise", "chop", "shrug", "weigh"],
+  rant: ["point", "fist", "chop", "raise", "fist", "open"],
+  giddy: ["open", "raise", "shrug", "open"],
+  weep: ["chest"],
+}
+
+/** Suma el gesto `kind` a la pose. `beat` 0…1 sigue la voz; `amp` escala todo. */
+function applySpeech(
+  p: Pose,
+  kind: Speech,
+  w: "L" | "R",
+  t: number,
+  beat: number,
+  amp: number
+) {
+  const nOut = w === "R" ? "armROut" : "armLOut"
+  const nFwd = w === "R" ? "armRFwd" : "armLFwd"
+  const fOut = w === "R" ? "armLOut" : "armROut"
+  const fFwd = w === "R" ? "armLFwd" : "armRFwd"
+  const tilt = w === "R" ? -1 : 1
+  switch (kind) {
+    case "open":
+      p[nOut] += (0.75 + beat * 0.35) * amp
+      p[fOut] += (0.75 + beat * 0.25) * amp
+      p[nFwd] += 0.75 * amp
+      p[fFwd] += 0.7 * amp
+      p.headX -= 0.05 * amp
+      break
+    case "point":
+      p[nFwd] += (1.45 + beat * 0.2) * amp
+      p[nOut] += 0.3 * amp
+      p[fOut] += 0.15 * amp
+      p.headZ += tilt * 0.06 * amp
+      p.bodyX += 0.06 * amp
+      break
+    case "count":
+      p[nFwd] += (1.15 + Math.sin(t * 7) * 0.12) * amp
+      p[fFwd] += (1.15 - Math.sin(t * 7) * 0.12) * amp
+      p[nOut] -= 0.35 * amp
+      p[fOut] -= 0.35 * amp
+      p.headX += 0.06 * amp
+      break
+    case "raise":
+      p[nOut] += (1.5 + beat * 0.4) * amp
+      p[nFwd] += 0.55 * amp
+      p.headX -= 0.1 * amp
+      break
+    case "chop":
+      p[nFwd] += (0.55 + beat * 1.0) * amp
+      p[nOut] += 0.2 * amp
+      p[fFwd] += 0.35 * amp
+      p.headX += beat * 0.06 * amp
+      break
+    case "shrug":
+      p[nOut] += 0.95 * amp
+      p[fOut] += 0.95 * amp
+      p[nFwd] += 0.45 * amp
+      p[fFwd] += 0.45 * amp
+      p.headZ += tilt * 0.12 * amp
+      p.lift += 0.015 * amp
+      break
+    case "weigh":
+      p[nFwd] += (0.9 + Math.sin(t * 2.6) * 0.35) * amp
+      p[fFwd] += (0.9 - Math.sin(t * 2.6) * 0.35) * amp
+      p[nOut] += 0.35 * amp
+      p[fOut] += 0.35 * amp
+      p.headZ += Math.sin(t * 2.6) * 0.06 * amp
+      break
+    case "fist":
+      p[nOut] += 1.9 * amp
+      p[nFwd] += (0.5 + beat * 0.9) * amp
+      p[fFwd] += (0.6 + Math.sin(t * 28) * 0.08) * amp
+      p.bodyX += 0.08 * amp
+      break
+    case "chest":
+      p.armLFwd += 1.35 * amp
+      p.armRFwd += 1.35 * amp
+      p.armLOut -= 0.5 * amp
+      p.armROut -= 0.5 * amp
+      p.headX += 0.12 * amp
       break
   }
 }
@@ -536,6 +847,13 @@ function Character({
   }, [mats])
   /** Tirones de oreja al azar. */
   const twitch = React.useRef({ next: 2, side: 1, until: 0 })
+  /** Gesto de manos en curso mientras habla y cuándo cambia al siguiente. */
+  const speech = React.useRef<{ kind: Speech; next: number }>({
+    kind: "open",
+    next: 0,
+  })
+  /** Gestos sueltos en reposo (se rasca, se ajusta, mueve las manos). */
+  const idleHands = React.useRef({ next: 4, until: 0, kind: "weigh" as Speech })
   const calm = React.useMemo(
     () =>
       typeof window !== "undefined" &&
@@ -554,10 +872,11 @@ function Character({
     const target: Pose = { ...ZERO }
     const w: "L" | "R" = L.facing === 1 ? "R" : "L"
 
-    // Respira y mira hacia el rival y hacia el puntero.
-    target.bodyY = L.facing * 0.32 + L.look.x * 0.18
-    target.headY = L.look.x * 0.55
-    target.headX = L.look.y * 0.35
+    // Respira y mira hacia el rival y hacia el puntero (giros moderados para
+    // que la cara, que es plana, siga dentro del visor).
+    target.bodyY = L.facing * 0.26 + L.look.x * 0.12
+    target.headY = L.look.x * 0.32
+    target.headX = L.look.y * 0.22
     target.lift = Math.sin(t * 1.7) * 0.015
     target.tailWag = 0.25 + f.joy * 0.5 + (L.hover ? 0.35 : 0)
     target.earDroop = f.sadness * 0.9
@@ -572,9 +891,6 @@ function Character({
         target.headZ += Math.sin(t * 3.1) * 0.06
         target.lift += Math.abs(Math.sin(t * 6)) * 0.03 * L.voice
         target.glow += L.voice * 0.9
-        target[w === "R" ? "armRFwd" : "armLFwd"] +=
-          0.55 + Math.sin(t * 4.2) * 0.25
-        target[w === "R" ? "armROut" : "armLOut"] += 0.25
         break
       case "think":
         target[w === "R" ? "armRFwd" : "armLFwd"] += 2.0
@@ -606,18 +922,88 @@ function Character({
         target.tailWag += 0.6
         target.headZ += Math.sin(t * 7) * 0.08
         break
+      case "rant": {
+        // Cuerpo hacia delante y temblando; los brazos los mueve el gesto de manos.
+        target.bodyX += 0.14 + Math.sin(t * 30) * 0.015 * (f.anger + 0.3)
+        target.headX += 0.06 + Math.sin(t * 10) * 0.05 * L.voice
+        target.earBack += 0.8
+        target.tailPuff += 0.3
+        target.glow += 0.6 + L.voice
+        break
+      }
+      case "weep":
+        target.armLFwd += 1.9
+        target.armRFwd += 1.9
+        target.armLOut -= 0.5
+        target.armROut -= 0.5
+        target.headX += 0.32
+        target.lift += Math.abs(Math.sin(t * 9)) * 0.018
+        target.headZ += Math.sin(t * 9) * 0.03
+        target.earDroop += 0.8
+        target.tailUp -= 0.6
+        break
+      case "fidget":
+        target.armLFwd += 1.0 + Math.sin(t * 13) * 0.12
+        target.armRFwd += 1.0 - Math.sin(t * 13) * 0.12
+        target.armLOut -= 0.45
+        target.armROut -= 0.45
+        target.headY += Math.sin(t * 3) * 0.25
+        target.earBack += 0.3
+        break
       default:
         break
     }
 
     // Gesto de la última emoción.
     const g = L.gesture
+    let gesturing = false
     if (g) {
       const s = (now - g.start) / 1000
       const dur = GESTURE_S[g.action] ?? 1.8
-      if (s < dur)
-        applyGesture(target, g.action, g.power, s, envelope(s / dur), w)
+      if (s < dur) {
+        const e = envelope(s / dur)
+        applyGesture(target, g.action, g.power, s, e, w)
+        gesturing = e > 0.3
+      }
     }
+
+    // Manos al hablar: va cambiando de gesto y la mano cercana marca la voz.
+    const mode =
+      L.loop === "talk" || L.loop === "rant" || L.loop === "giddy"
+        ? L.loop
+        : null
+    if (mode && !gesturing) {
+      const sp = speech.current
+      if (t > sp.next) {
+        const set = SPEECH_SET[mode]
+        let kind = set[Math.floor(Math.random() * set.length)]
+        if (kind === sp.kind) kind = set[(set.indexOf(kind) + 1) % set.length]
+        sp.kind = kind
+        sp.next = t + (mode === "rant" ? 0.8 : 1.3) + Math.random() * 0.9
+      }
+      const speed = mode === "rant" ? 11 : 7
+      const beat = Math.min(
+        1,
+        Math.max(0, Math.sin(t * speed)) * (0.35 + L.voice)
+      )
+      applySpeech(target, sp.kind, w, t, beat, mode === "rant" ? 1.2 : 1)
+    } else if (L.loop === "idle" && !gesturing) {
+      // En reposo, de vez en cuando mueve las manos un momento.
+      const ih = idleHands.current
+      if (t > ih.next) {
+        const pool: Speech[] = ["weigh", "count", "open", "shrug"]
+        ih.kind = pool[Math.floor(Math.random() * pool.length)]
+        ih.until = t + 1.4
+        ih.next = t + 5 + Math.random() * 6
+      }
+      if (t < ih.until) {
+        const k = Math.sin(((ih.until - t) / 1.4) * Math.PI)
+        applySpeech(target, ih.kind, w, t, 0, 0.45 * k)
+      }
+    }
+
+    // Nunca por debajo del suelo: los pies se quedan apoyados.
+    target.lift = Math.max(0, target.lift)
 
     // Tirón de oreja de vez en cuando.
     const tw = twitch.current
@@ -636,7 +1022,7 @@ function Character({
 
     if (root.current) {
       root.current.rotation.y = cur.bodyY
-      root.current.position.y = cur.lift
+      root.current.position.y = Math.max(0, cur.lift)
     }
     if (torso.current) {
       torso.current.rotation.x = cur.bodyX
@@ -909,8 +1295,8 @@ function Character({
             </mesh>
             {/* Fondo del visor (por si la cara BoopFace se mueve dentro) */}
             <mesh
-              position={[0, -0.04, 0.68]}
-              scale={[0.66, 0.6, 0.3]}
+              position={[0, -0.04, 0.62]}
+              scale={[0.64, 0.58, 0.22]}
               material={mats.dark}
             >
               <sphereGeometry args={[1, 32, 16]} />
@@ -991,8 +1377,10 @@ function Character({
               color={skin.accent}
             />
 
-            {/* Aquí va la cara BoopFace original (ver useFrame) */}
-            <group ref={anchor} position={[0, -0.04, 0.9]} />
+            {/* Aquí va la cara BoopFace original (ver useFrame): justo detrás del
+                aro, para que al girar la cabeza el plano de la cara no se salga
+                de la silueta de la esfera. */}
+            <group ref={anchor} position={[0, -0.04, 0.76]} />
           </group>
         </group>
       </group>

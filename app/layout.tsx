@@ -1,13 +1,14 @@
-import { Geist, Geist_Mono, Orbitron } from "next/font/google"
+import { Geist_Mono, Manrope, Sora } from "next/font/google"
 
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-sans" })
+// Texto: Manrope, redondeada y muy legible (va con las formas suaves de los BoopFace).
+const sans = Manrope({ subsets: ["latin"], variable: "--font-sans" })
 
-// Títulos y cifras con aire de interfaz futurista; el texto largo sigue en Geist (más legible).
-const display = Orbitron({ subsets: ["latin"], variable: "--font-display" })
+// Títulos, etiquetas y cifras: Sora, geométrica y amable.
+const display = Sora({ subsets: ["latin"], variable: "--font-display" })
 
 const fontMono = Geist_Mono({
   subsets: ["latin"],
@@ -28,7 +29,7 @@ export default function RootLayout({
         fontMono.variable,
         display.variable,
         "font-sans",
-        geist.variable
+        sans.variable
       )}
     >
       <body>

@@ -1,12 +1,23 @@
+import { existsSync } from "node:fs"
+import path from "node:path"
+
+import { Backdrop } from "@/components/backdrop"
 import { Debate } from "@/components/debate"
+
+/** Vídeo de fondo opcional: si añades public/bg-loop.mp4 se usa con desenfoque. */
+const VIDEO = "bg-loop.mp4"
+const video = existsSync(path.join(process.cwd(), "public", VIDEO))
+  ? `/${VIDEO}`
+  : null
 
 export default function Page() {
   return (
-    <main className="hud-bg relative flex h-dvh w-full items-center justify-center overflow-hidden p-2 sm:p-6">
+    // En escritorio las dos tarjetas ocupan la pantalla y se desplazan por dentro;
+    // en pantallas estrechas se apilan y se desplaza la página.
+    <main className="hud-bg relative h-dvh w-full overflow-y-auto p-2 sm:p-4 lg:overflow-hidden lg:p-6">
+      <Backdrop video={video} />
       <div aria-hidden className="hud-stars" />
-      <section className="hud-panel bg-neu/90 relative flex h-full max-h-[980px] w-full max-w-3xl flex-col overflow-hidden rounded-3xl shadow-neu backdrop-blur-md">
-        <Debate />
-      </section>
+      <Debate />
     </main>
   )
 }
