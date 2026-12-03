@@ -3,12 +3,14 @@
 import * as React from "react"
 import type { BoopFace, BoopFaceAction, BoopFaceWaitingOptions } from "boopface"
 
+import { BotScene, createLive, type BotLive } from "@/components/bot-3d"
 import {
+  ACCENT,
   BASE_EYES,
-  EYES_BOX,
-  HOLO,
+  FaceFx,
   HeadFx,
-  HoloHead,
+  VISOR_PX,
+  VisorMarks,
   type MouthShape,
 } from "@/components/head-parts"
 import type { Provider } from "@/lib/profiles"
@@ -262,7 +264,7 @@ function mix(from: string, to: string, t: number): string {
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`
 }
 
-/** Color de la malla: rojo de ira, rosa de cariño, dorado de alegría, gris de pena. */
+/** Color de las luces: rojo de ira, rosa de cariño, dorado de alegría, gris de pena. */
 function holoColor(
   base: string,
   { anger: a, joy: j, blush: b, sadness: s }: Feelings
@@ -314,7 +316,7 @@ export function BotFace({
 }: {
   ref?: React.Ref<BotFaceHandle>
   provider: Provider
-  /** Ancho de la cabeza en px (el alto es 1,2 veces el ancho). */
+  /** Ancho del personaje en px (el alto es 1,2 veces el ancho). */
   size?: number
   /** Le toca hablar: se ilumina el halo. */
   active?: boolean
@@ -323,19 +325,24 @@ export function BotFace({
   className?: string
 }) {
   const height = Math.round(size * 1.2)
-  const eyesPx = Math.round((size * EYES_BOX.width) / 100)
   const baseEyes = BASE_EYES[provider]
-  const baseHolo = HOLO[provider]
+  const baseHolo = ACCENT[provider]
+  /** Lo que lee la escena 3D en cada fotograma. */
+  const live = React.useRef<BotLive>(createLive(baseHolo, facing))
+  React.useEffect(() => {
+    live.current.facing = facing
+  }, [facing])
 
   const root = React.useRef<HTMLDivElement>(null)
   const el = React.useRef<BoopFace>(null)
   const body = React.useRef<HTMLDivElement>(null)
   const loopEl = React.useRef<HTMLDivElement>(null)
-  const tilt = React.useRef<HTMLDivElement>(null)
   const shadow = React.useRef<HTMLSpanElement>(null)
   const rage = React.useRef<HTMLSpanElement>(null)
   const blushL = React.useRef<HTMLSpanElement>(null)
   const blushR = React.useRef<HTMLSpanElement>(null)
+  /** La cara BoopFace; la escena 3D la coloca sobre el visor. */
+  const visorEl = React.useRef<HTMLDivElement>(null)
   const [caption, setCaption] = React.useState<string | null>(null)
   const [mouth, setMouth] = React.useState<MouthShape>("rest")
 
@@ -369,8 +376,10 @@ export function BotFace({
     const last = applied.current
 
     const holo = holoColor(baseHolo, f)
+    live.current.feelings = f
     if (holo !== last.holo) {
       node.style.setProperty("--holo", holo)
+      live.current.accent = holo
       last.holo = holo
     }
     const flash = eyeFlash.current
@@ -423,6 +432,7 @@ export function BotFace({
       else if (f.sadness > 0.5) loop = "sulk"
       else if (f.joy > 0.65) loop = "giddy"
     }
+    live.current.loop = loop
     if (loop !== last.loop && loopEl.current) {
       loopEl.current.dataset.loop = loop
       last.loop = loop
@@ -430,7 +440,7 @@ export function BotFace({
   }, [baseEyes, baseHolo])
 
   // Carga BoopFace (solo en el navegador), apaga los sentimientos poco a poco
-  // y hace que la cabeza se incline en 3D hacia el puntero.
+  // y hace que la cabeza 3D mire hacia el puntero.
   React.useEffect(() => {
     import("boopface")
       .then(() => customElements.whenDefined("boop-face"))
@@ -451,19 +461,12 @@ export function BotFace({
     const onPointer = (e: PointerEvent) => {
       cancelAnimationFrame(frame)
       frame = requestAnimationFrame(() => {
-        const node = tilt.current
         const box = root.current?.getBoundingClientRect()
-        if (!node || !box) return
+        if (!box) return
         const dx = (e.clientX - (box.left + box.width / 2)) / window.innerWidth
         const dy = (e.clientY - (box.top + box.height / 2)) / window.innerHeight
-        node.style.setProperty(
-          "--ry",
-          `${(Math.max(-1, Math.min(1, dx)) * 30).toFixed(1)}deg`
-        )
-        node.style.setProperty(
-          "--rx",
-          `${(Math.max(-1, Math.min(1, -dy)) * 18).toFixed(1)}deg`
-        )
+        live.current.look.x = Math.max(-1, Math.min(1, dx * 2))
+        live.current.look.y = Math.max(-1, Math.min(1, dy * 2))
       })
     }
     window.addEventListener("pointermove", onPointer, { passive: true })
@@ -570,14 +573,15 @@ export function BotFace({
       voice: (chars) => {
         // Sube con cada trozo de texto y baja enseguida: parece que vocaliza.
         const level = Math.min(1, 0.35 + chars / 30)
+        live.current.voice = level
         withFace((f) =>
           f.setVoiceLevel([level * (0.7 + Math.random() * 0.3), level])
         )
         clearTimeout(voiceTimer.current)
-        voiceTimer.current = setTimeout(
-          () => withFace((f) => f.setVoiceLevel(0.15)),
-          140
-        )
+        voiceTimer.current = setTimeout(() => {
+          live.current.voice = 0.15
+          withFace((f) => f.setVoiceLevel(0.15))
+        }, 140)
       },
       typing: (on) => {
         label(on ? "Escucha" : null)
@@ -606,6 +610,13 @@ export function BotFace({
         if (e?.sweat || (action === "surprise" && strong)) sweat()
         paint()
 
+        // Brazos, orejas y cola del personaje 3D.
+        live.current.gesture = {
+          action: snaps ? "dizzy" : action,
+          power,
+          start: performance.now(),
+        }
+
         // Un ataque muy fuerte: además de pisotear, se lanza hacia el rival.
         if (action === "angry" && power > 1.2) {
           move("charge", power)
@@ -619,6 +630,8 @@ export function BotFace({
         label(null)
         feelings.current = { ...NO_FEELINGS }
         eyeFlash.current = null
+        live.current.gesture = null
+        live.current.voice = 0
         setLoop("idle")
         token.current++
         withFace((f) => f.reset())
@@ -626,11 +639,49 @@ export function BotFace({
     }
   }, [provider, paint])
 
+  /** Toque en el personaje: rebota y, si está libre, hace una gracia. */
+  const poke = () => {
+    live.current.poke = performance.now()
+    const g = live.current.gesture
+    const busy = g && performance.now() - g.start < 2600
+    if (baseLoop.current !== "idle" || busy) return
+    const fun: BoopFaceAction[] = ["wink", "love", "smug-bounce", "surprise"]
+    const action = fun[Math.floor(Math.random() * fun.length)]
+    live.current.gesture = { action, power: 0.9, start: performance.now() }
+    if (customElements.get("boop-face")) el.current?.play(action)
+  }
+
   const vars = {
     "--dir": facing,
     "--holo": baseHolo,
     "--eye": baseEyes,
   } as React.CSSProperties
+
+  // La cara: el BoopFace original (cabeza negra y ojos) + cejas, boca y efectos.
+  const visor = (
+    <div
+      ref={visorEl}
+      className="bf-visor"
+      style={{
+        ...vars,
+        width: VISOR_PX,
+        height: VISOR_PX,
+        visibility: "hidden",
+      }}
+    >
+      <boop-face
+        ref={el}
+        size={VISOR_PX}
+        eye-color={baseEyes}
+        antenna="false"
+        auto-sleep="60000"
+        aria-hidden
+        style={{ display: "block", width: "100%", height: "100%" }}
+      />
+      <VisorMarks mouth={mouth} />
+      <FaceFx blushL={blushL} blushR={blushR} />
+    </div>
+  )
 
   return (
     <div
@@ -638,8 +689,11 @@ export function BotFace({
       className={cn("relative shrink-0", className)}
       data-brows="neutral"
       style={{ ...vars, width: size, height }}
+      onPointerDown={poke}
+      onPointerEnter={() => (live.current.hover = true)}
+      onPointerLeave={() => (live.current.hover = false)}
     >
-      {/* Sombra/proyección en el suelo */}
+      {/* Sombra en el suelo */}
       <span
         ref={shadow}
         aria-hidden
@@ -665,7 +719,7 @@ export function BotFace({
         className="bf-rage pointer-events-none absolute inset-[12%] rounded-full bg-red-500/60 opacity-0 blur-2xl transition-opacity duration-500"
       />
 
-      {/* Movimiento puntual > movimiento continuo > inclinación 3D > cabeza */}
+      {/* Movimiento puntual > movimiento continuo > personaje 3D */}
       <div ref={body} className="bf-motion absolute inset-0" style={vars}>
         <div
           ref={loopEl}
@@ -673,46 +727,12 @@ export function BotFace({
           data-loop="idle"
           style={vars}
         >
-          <div ref={tilt} className="bf-tilt">
-            <div className="bf-head absolute inset-0">
-              <HoloHead provider={provider} mouth={mouth} />
-              {/* Ojos de BoopFace (cabeza transparente: solo los ojos y sus expresiones) */}
-              <div
-                className="bf-eyes absolute"
-                style={{
-                  left: `${EYES_BOX.left}%`,
-                  top: `${EYES_BOX.top}%`,
-                  width: `${EYES_BOX.width}%`,
-                  height: `${EYES_BOX.height}%`,
-                }}
-              >
-                <boop-face
-                  ref={el}
-                  size={eyesPx}
-                  view="2d"
-                  color="transparent"
-                  eye-color={baseEyes}
-                  antenna="false"
-                  auto-sleep="60000"
-                  aria-hidden
-                  style={{ display: "block", width: "100%", height: "100%" }}
-                />
-              </div>
-              <span
-                ref={blushL}
-                aria-hidden
-                className="bf-blush bf-blush-l"
-                style={{ opacity: 0 }}
-              />
-              <span
-                ref={blushR}
-                aria-hidden
-                className="bf-blush bf-blush-r"
-                style={{ opacity: 0 }}
-              />
-              <HeadFx />
-            </div>
+          {/* El lienzo sobresale de la caja para que quepan orejas, brazos y cola */}
+          <div className="bf-stage">
+            <BotScene provider={provider} live={live} visorRef={visorEl} />
+            {visor}
           </div>
+          <HeadFx />
         </div>
       </div>
 

@@ -596,7 +596,8 @@ export function Debate() {
           >
             Configuración · participantes
           </h2>
-          <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2 sm:gap-4">
+          {/* En pantallas estrechas la moderadora va arriba y los participantes debajo, a media anchura */}
+          <div className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-4">
             <DebaterSeat
               provider="openai"
               profile={profiles.openai}
@@ -605,7 +606,7 @@ export function Debate() {
               faceRef={openaiFace}
               onChange={(id) => setProfiles({ ...profiles, openai: id })}
             />
-            <div className="flex flex-col items-center pb-1">
+            <div className="order-first col-span-2 mt-5 flex flex-col items-center pb-1 sm:order-none sm:col-span-1 sm:mt-0">
               <BotFace
                 ref={irisFace}
                 provider="ollama"

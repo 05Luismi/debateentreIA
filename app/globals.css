@@ -650,60 +650,34 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Cabeza holográfica (components/head-parts.tsx)
-   Lienzo de 200 × 240: los % de los efectos son de esa caja.
-   --holo: color de la malla (cambia con el estado de ánimo) · --eye: color de los ojos
+   Personaje 3D y visor BoopFace (components/bot-3d.tsx, head-parts.tsx)
+   .bf-stage → lienzo 3D, más grande que la caja para orejas, brazos y cola
+   .bf-visor → la cara BoopFace original (240 × 240 internos), dentro de la cabeza
+   --holo: color de las luces (cambia con el estado de ánimo) · --eye: color de los ojos
    --------------------------------------------------------------------------- */
-.bf-head {
-  color: var(--holo);
-  transition:
-    color 0.6s ease,
-    filter 0.6s ease;
-}
-.bf-holo {
-  filter: drop-shadow(0 0 3px var(--holo))
-    drop-shadow(0 0 10px color-mix(in oklab, var(--holo) 45%, transparent));
-}
-:root:not(.dark) .bf-holo {
-  /* Sobre fondo claro el neón se oscurece un poco para que se lea */
-  filter: brightness(0.72) saturate(1.4) drop-shadow(0 0 2px var(--holo));
-}
-/* Ojos de BoopFace: luz que sale de dentro */
-.bf-eyes {
-  filter: drop-shadow(0 0 4px var(--eye)) drop-shadow(0 0 12px var(--eye));
-}
-
-/* Inclinación 3D hacia el puntero */
-.bf-tilt {
+.bf-stage {
   position: absolute;
-  inset: 0;
-  transform: perspective(520px) rotateX(var(--rx, 0deg))
-    rotateY(var(--ry, 0deg));
-  transition: transform 0.35s ease-out;
+  left: -22%;
+  right: -22%;
+  top: -26%;
+  bottom: 0;
+  pointer-events: none;
 }
-
-.bf-scan {
-  animation: bf-scan 3.6s linear infinite;
+.bf-visor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: auto;
+  user-select: none;
+  /* La pantalla brilla un poco del color de los ojos */
+  filter: drop-shadow(0 0 2px color-mix(in oklab, var(--eye) 55%, transparent));
 }
-@keyframes bf-scan {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(280px);
-  }
-}
-.bf-node {
-  animation: bf-node 2.4s ease-in-out infinite;
-}
-@keyframes bf-node {
-  0%,
-  100% {
-    opacity: 0.3;
-  }
-  50% {
-    opacity: 1;
-  }
+/* Cejas y boca de luz */
+.bf-marks {
+  color: var(--eye);
+  stroke: var(--eye);
+  filter: drop-shadow(0 0 3px var(--eye));
+  transition: color 0.6s ease;
 }
 
 /* Cejas */
@@ -713,36 +687,37 @@
   transition: transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1);
 }
 [data-brows="angry"] .bf-brow-l {
-  transform: translateY(4px) rotate(20deg);
+  transform: translateY(6px) rotate(20deg);
 }
 [data-brows="angry"] .bf-brow-r {
-  transform: translateY(4px) rotate(-20deg);
+  transform: translateY(6px) rotate(-20deg);
 }
 [data-brows="sad"] .bf-brow-l {
-  transform: translateY(1px) rotate(-16deg);
+  transform: translateY(2px) rotate(-16deg);
 }
 [data-brows="sad"] .bf-brow-r {
-  transform: translateY(1px) rotate(16deg);
+  transform: translateY(2px) rotate(16deg);
 }
 [data-brows="up"] .bf-brow {
-  transform: translateY(-7px) scaleX(1.05);
+  transform: translateY(-9px) scaleX(1.05);
 }
 [data-brows="happy"] .bf-brow {
-  transform: translateY(-3px);
+  transform: translateY(-4px);
 }
 [data-brows="skeptic"] .bf-brow-l {
-  transform: translateY(-6px) rotate(-8deg);
+  transform: translateY(-8px) rotate(-8deg);
 }
 [data-brows="skeptic"] .bf-brow-r {
-  transform: translateY(2px) rotate(-6deg);
+  transform: translateY(3px) rotate(-6deg);
 }
 [data-brows="focus"] .bf-brow {
-  transform: translateY(2px);
+  transform: translateY(3px);
 }
 
 /* Boca */
 .bf-mouth .fill {
   fill: currentColor;
+  stroke: none;
 }
 .bf-mouth .line {
   fill: none;
@@ -753,7 +728,7 @@
 }
 .bf-mouth .teeth {
   fill: none;
-  stroke: #02040c;
+  stroke: #08090b;
   stroke-width: 1.3;
 }
 .bf-mouth-shape {
@@ -785,8 +760,8 @@
   }
 }
 
-/* Fallo visual (glitch) cuando está muy enfadado */
-[data-glitch] .bf-holo {
+/* Fallo visual (glitch) de la pantalla cuando está muy enfadado */
+[data-glitch] .bf-visor {
   animation: bf-glitch 0.9s steps(1) infinite;
 }
 @keyframes bf-glitch {
@@ -796,11 +771,11 @@
     clip-path: none;
   }
   8% {
-    transform: translateX(-3px);
+    transform: translateX(-4px);
     clip-path: inset(18% 0 52% 0);
   }
   12% {
-    transform: translateX(3px);
+    transform: translateX(4px);
     clip-path: inset(60% 0 12% 0);
   }
   16% {
@@ -808,24 +783,24 @@
     clip-path: none;
   }
   54% {
-    transform: translateX(2px) skewX(-4deg);
+    transform: translateX(3px) skewX(-4deg);
   }
   58% {
     transform: none;
   }
 }
 
-/* Rubor holográfico en las mejillas */
+/* Rubor: dos luces rosas en la pantalla, bajo los ojos */
 .bf-blush {
-  top: 54% !important;
-  width: 17% !important;
-  height: 9% !important;
+  top: 60% !important;
+  width: 15% !important;
+  height: 8% !important;
 }
 .bf-blush-l {
-  left: 26%;
+  left: 18%;
 }
 .bf-blush-r {
-  right: 26%;
+  right: 18%;
 }
 
 /* Efectos: apagados hasta que la cabeza tiene data-steam, data-tears… */
@@ -842,17 +817,17 @@
 
 /* Chispas/brasas de ira */
 .bf-steam {
-  top: 0;
+  top: -14%;
   width: 14%;
   height: 18%;
 }
 .bf-steam-left {
   --s: 1;
-  left: 24%;
+  left: 12%;
 }
 .bf-steam-right {
   --s: -1;
-  right: 24%;
+  right: 12%;
 }
 .bf-steam i {
   position: absolute;
@@ -891,8 +866,8 @@
 }
 
 .bf-vein {
-  top: 12%;
-  right: 25%;
+  top: 20%;
+  right: 17%;
   width: 13%;
 }
 .bf-vein path {
@@ -916,9 +891,9 @@
 }
 
 .bf-sweat {
-  top: 22%;
-  right: 17%;
-  width: 7%;
+  top: 18%;
+  right: 4%;
+  width: 8%;
 }
 .bf-sweat path {
   fill: #9fdcff;
@@ -945,18 +920,18 @@
 }
 
 .bf-tear {
-  top: 50%;
-  width: 3.5%;
-  height: 5%;
+  top: 60%;
+  width: 5%;
+  height: 7%;
   border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
   background: #bfe8ff;
   box-shadow: 0 0 6px #7fd0ff;
 }
 .bf-tear-left {
-  left: 37%;
+  left: 33.5%;
 }
 .bf-tear-right {
-  left: 59.5%;
+  left: 61.5%;
 }
 [data-tears] .bf-tear {
   animation: bf-tear 1.3s ease-in infinite;
@@ -985,17 +960,17 @@
   filter: drop-shadow(0 0 4px #ffd34d);
 }
 .bf-sparkle-0 {
-  top: 6%;
-  left: 6%;
+  top: -6%;
+  left: 0;
 }
 .bf-sparkle-1 {
-  top: 0;
-  right: 8%;
+  top: -14%;
+  right: 4%;
   width: 8%;
 }
 .bf-sparkle-2 {
-  top: 52%;
-  right: 2%;
+  top: 40%;
+  right: -6%;
   width: 7%;
 }
 [data-sparkle] .bf-sparkle {
@@ -1027,10 +1002,8 @@
   .bf-steam i,
   .bf-tear,
   .bf-sparkle,
-  .bf-scan,
-  .bf-node,
   .bf-mouth-talk,
-  [data-glitch] .bf-holo {
+  [data-glitch] .bf-visor {
     animation: none !important;
   }
 }
